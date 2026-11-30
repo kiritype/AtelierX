@@ -116,7 +116,7 @@ class DeployUploads:
     def _destination(target):
         return {'account_id': target['account_id'], 'bucket': target['bucket']}
 
-    def plan(self, body):
+    def plan(self, body, *, include_hashes=False):
         body = body if isinstance(body, dict) else {}
         work, target_id, target, path_format = self._settings(body)
         filters = {'work': work.id}
@@ -128,7 +128,11 @@ class DeployUploads:
         ratings = set(ratings) if isinstance(ratings, list) else None
         overrides = body.get('paths') if isinstance(body.get('paths'), dict) else {}
 
-        export = self.rt.reviews.plan_export(filters)
+        export = (
+            self.rt.reviews.plan_export(filters, include_hashes=True)
+            if include_hashes
+            else self.rt.reviews.plan_export(filters)
+        )
         by_path = {i['path']: i for i in self.rt.gallery.snapshot_items()}
         expressions = library.items(self.rt.paths, work, 'expressions')
         designs = {}
@@ -169,6 +173,7 @@ class DeployUploads:
                     'auto_path': auto,
                     'path': dest,
                     'edited': bool(overrides.get(source)),
+                    **({'adopted_sha256': export['source_hashes'][source]} if include_hashes else {}),
                 }
             )
         if len(rows) > MAX_ROWS:
@@ -243,7 +248,7 @@ class DeployUploads:
     def start(self, body):
         """Upload the new and changed rows of a fresh plan (or only the paths named in ``only``)."""
         body = body if isinstance(body, dict) else {}
-        plan = self.plan(body)
+        plan = self.plan(body, include_hashes=True)
         only = set(body.get('only') or []) if isinstance(body.get('only'), list) else None
         todo = [
             r
@@ -298,8 +303,8 @@ class DeployUploads:
             with self.lock:
                 run['current'] = {'source': row['source'], 'path': row['path'], 'status': 'converting'}
             try:
-                raw = (Path(self.rt.paths.output) / row['source']).read_bytes()
-                result['source_sha256'] = hashlib.sha256(raw).hexdigest()
+                raw = self.rt.reviews.read_adopted(row['source'], row['adopted_sha256'])
+                result['source_sha256'] = row['adopted_sha256']
                 data = self._webp(raw)
                 del raw
                 result.update(md5=hashlib.md5(data).hexdigest(), bytes=len(data))

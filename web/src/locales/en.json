@@ -3209,5 +3209,6 @@
   "server.covers.bad_order": "Choose only covers that belong to this work.",
   "server.covers.missing": "This work cover is missing.",
   "server.covers.gallery_scope": "Choose an image from this work.",
-  "server.covers.limit": "A work can have at most {n} covers."
+  "server.covers.limit": "A work can have at most {n} covers.",
+  "server.gallery.adopted_changed": "An adopted image changed: {path}. Review and adopt it again."
 }
