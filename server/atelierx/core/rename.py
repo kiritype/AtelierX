@@ -112,8 +112,15 @@ def apply(work, find, replace, chosen):
     """Change only the chosen hits. Body offsets are applied from the end so earlier ones stay valid."""
     chosen = set(chosen)
     changed = set()
-    renames = []
-    for item in work.index_with_bodies():
+    items = list(work.index_with_bodies())
+    renames = [
+        (item['path'], _renamed(item['path'], replace))
+        for item in items
+        if f'{item["path"]}|filename|0' in chosen
+    ]
+    for source, target in renames:
+        work.check_move(source, target)
+    for item in items:
         offsets = sorted(
             (int(h.split('|')[2]) for h in chosen if h.startswith(f'{item["path"]}|body|')), reverse=True
         )
@@ -133,8 +140,6 @@ def apply(work, find, replace, chosen):
         if body != item['body'] or meta_changes:
             work.save_item(item['path'], meta_changes or None, body, item['hash'])
             changed.add(item['path'])
-        if f'{item["path"]}|filename|0' in chosen:
-            renames.append(item['path'])
     store = Relations(work)
     doc = store.load()
     touched = False
@@ -149,6 +154,6 @@ def apply(work, find, replace, chosen):
     if touched:
         store.save(doc)
     moved = []
-    for path in renames:
-        moved.append(work.move(path, _renamed(path, replace)))
+    for source, target in renames:
+        moved.append(work.move(source, target))
     return {'changed': sorted(changed), 'moved': moved, 'relations': touched}
