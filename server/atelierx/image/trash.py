@@ -8,6 +8,7 @@ image comes back with its verdicts.
 import shutil
 import threading
 import uuid
+from contextlib import suppress
 from pathlib import Path, PurePosixPath
 
 from ..core.i18n import Msg
@@ -25,7 +26,13 @@ class OutputTrash:
         self.lock = threading.RLock()
 
     def _entries(self):
-        return (read_json(self.index_path) or {}).get('entries', [])
+        entries = (read_json(self.index_path) or {}).get('entries', [])
+        # A reservation can survive a failure before the files moved or after they were rolled back.
+        return [
+            entry
+            for entry in entries
+            if any((self.folder / entry['id'] / file).is_file() for file in entry['files'])
+        ]
 
     def _save(self, entries):
         atomic_json(self.index_path, {'schema_version': 1, 'entries': entries})
@@ -42,24 +49,47 @@ class OutputTrash:
     def delete(self, paths):
         if not isinstance(paths, list) or not 1 <= len(paths) <= MAX_BATCH:
             raise ValueError(Msg('server.trash.choose', 'Choose 1 to 1,000 images.'))
-        moved = []
+        planned = []
         with self.lock:
             entries = self._entries()
             for relative in dict.fromkeys(paths):
                 image = self.gallery.safe_path(relative)
                 if not image.is_file():
                     continue
-                entry = {'id': uuid.uuid4().hex[:12], 'path': relative, 'deleted_at': now(), 'files': []}
-                target = self.folder / entry['id']
-                target.mkdir(parents=True, exist_ok=True)
-                # The image and everything named after it (its record) go together.
-                for file in (image, image.with_suffix('.json')):
-                    if file.is_file():
-                        shutil.move(str(file), str(target / file.name))
-                        entry['files'].append(file.name)
-                entries.append(entry)
-                moved.append(relative)
-            self._save(entries)
+                files = [file for file in (image, image.with_suffix('.json')) if file.is_file()]
+                entry = {
+                    'id': uuid.uuid4().hex[:12],
+                    'path': relative,
+                    'deleted_at': now(),
+                    'files': [file.name for file in files],
+                }
+                planned.append((entry, files))
+            if not planned:
+                return {'deleted': 0}
+            # Record where the files will be before moving anything. If a rollback fails, the
+            # reserved entry still exposes the files that reached the trash for recovery.
+            self._save(entries + [entry for entry, _ in planned])
+            transfers = []
+            created = []
+            try:
+                for entry, files in planned:
+                    target = self.folder / entry['id']
+                    target.mkdir()
+                    created.append(target)
+                    for file in files:
+                        saved = target / file.name
+                        file.rename(saved)
+                        transfers.append((file, saved))
+            except OSError:
+                for file, saved in reversed(transfers):
+                    if not file.exists():
+                        with suppress(OSError):
+                            saved.rename(file)
+                for target in created:
+                    with suppress(OSError):
+                        target.rmdir()
+                raise
+        moved = {entry['path'] for entry, _ in planned}
         if moved:
             gone = [
                 i['id']
