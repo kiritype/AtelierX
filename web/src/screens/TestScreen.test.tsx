@@ -3,12 +3,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { post } from '../api';
+import { get, post } from '../api';
 import { t } from '../i18n';
 import { postStream } from '../lib/stream';
 import TestScreen from './TestScreen';
 
-vi.mock('../api', async (original) => ({ ...await original<typeof import('../api')>(), post: vi.fn() }));
+vi.mock('../api', async (original) => ({ ...await original<typeof import('../api')>(), get: vi.fn(), post: vi.fn() }));
 vi.mock('../lib/stream', async (original) => ({ ...await original<typeof import('../lib/stream')>(), postStream: vi.fn() }));
 
 const workId = 'W001';
@@ -50,8 +50,8 @@ beforeEach(() => {
     { type: 'item', kind: 'start', name: 'Opening', path: 'start.md' },
     { type: 'item', kind: 'start', name: 'Alternative', path: 'other.md' },
   ]);
-  client.setQueryData(['file', workId, 'start.md'], { body: '{{user}} 님, 도서관에 오신 것을 환영합니다.' });
-  client.setQueryData(['file', workId, 'other.md'], { body: '자료실에 오신 것을 환영합니다.' });
+  client.setQueryData(['item', workId, 'start.md'], { body: '{{user}} 님, 도서관에 오신 것을 환영합니다.' });
+  client.setQueryData(['item', workId, 'other.md'], { body: '자료실에 오신 것을 환영합니다.' });
   client.setQueryData(['personas'], { personas: [{ id: 'p01', ...persona }], revision: 'first' });
   client.setQueryData(['ui-state'], { persona_by_work: { [workId]: 'p01' } });
   client.setQueryData(['providers'], { providers: {}, tasks: {} });
@@ -76,6 +76,41 @@ function enter(value: string) {
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
 }
+
+it('waits before sending or previewing until the selected opening is loaded', async () => {
+  client.removeQueries({ queryKey: ['item', workId, 'start.md'] });
+  let resolve!: (value: { body: string }) => void;
+  vi.mocked(get).mockReturnValue(new Promise(done => { resolve = done; }));
+  await render();
+  await enter('질문');
+  expect(button('chat.send').disabled).toBe(true);
+  expect(button('test.preview').disabled).toBe(true);
+  await act(async () => host.querySelector('textarea')!.dispatchEvent(
+    new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }),
+  ));
+  expect(postStream).not.toHaveBeenCalled();
+  await act(async () => resolve({ body: '로드된 시작 상황' }));
+  await vi.waitFor(() => expect(button('chat.send').disabled).toBe(false));
+  await act(async () => button('chat.send').click());
+  expect(postStream).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({
+    history: [{ role: 'assistant', text: '로드된 시작 상황' }],
+  }), expect.anything(), expect.any(Function));
+});
+
+it('uses the cached editor save for both preview and the first send', async () => {
+  vi.mocked(post).mockResolvedValue(context);
+  await render(false);
+  await act(async () => {
+    client.setQueryData(['item', workId, 'start.md'], { body: '저장된 시작 상황' });
+  });
+  await render();
+  await enter('질문');
+  await act(async () => button('test.preview').click());
+  await act(async () => button('chat.send').click());
+  const payload = expect.objectContaining({ history: [{ role: 'assistant', text: '저장된 시작 상황' }] });
+  expect(post).toHaveBeenCalledWith(expect.any(String), payload);
+  expect(postStream).toHaveBeenCalledWith(expect.any(String), payload, expect.anything(), expect.any(Function));
+});
 
 it('previews the same turn that send uses, without making a model request or replacing recorded context', async () => {
   vi.mocked(post).mockResolvedValue(context);
