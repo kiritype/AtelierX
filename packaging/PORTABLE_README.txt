@@ -19,6 +19,6 @@ ComfyUI, 이미지 모델, LoRA 학습 도구, LLM 서버는 포함하지 않습
 기존 개발 환경의 경로·비밀번호·API 키·이미지는 패키지에 포함하지 않습니다.
 
 사용 설명서: manual/index.html을 브라우저에서 열면 오프라인으로 읽을 수 있습니다.
-라이선스: LICENSE, THIRD_PARTY_NOTICES.md와 licenses/를 함께 보관하세요.
+라이선스: LICENSE, THIRD_PARTY_NOTICES.md, THIRD_PARTY_NOTICES.en.md와 licenses/를 함께 보관하세요.
 실행 문제: state/logs/desktop.log를 확인하세요.
 이 패키지는 스테이징 검증용이며 코드 서명은 하지 않았습니다.

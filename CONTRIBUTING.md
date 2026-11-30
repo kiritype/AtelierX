@@ -104,6 +104,8 @@ cd web && npm test && npm run typecheck && npm run build
 
 ## 설계 문서와 결정
 
+- README와 서드파티 고지는 국문 `README.md`와 `THIRD_PARTY_NOTICES.md`를 기준으로 작성합니다. 국문을 먼저 갱신하고
+  영문판에 같은 구조와 사실을 반영합니다. 두 README에 서드파티를 목록화하고 두 언어의 고지에 연결합니다.
 - 기능 설계는 `docs/features/`에 영역별로 씁니다. 형식은 [docs/features/README.md](docs/features/README.md).
 - 결정은 [docs/decisions/](docs/decisions/)에 결정 하나당 파일 하나로 기록합니다. 공개된 결정이 바뀌면 기존 기록을 고치지
   않고 "대체함"으로 이어지는 새 기록을 씁니다.

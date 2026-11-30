@@ -29,9 +29,9 @@ Windows 10/11 x64, Microsoft Edge WebView2 Runtime, .NET Framework 4.8이 필요
 
 - **플랫폼 프리셋**으로 용량 제한과 로어북 활성화 규칙을 관리합니다.
 - **대화 테스트**에서 시작 상황과 페르소나를 바꿔 보며, 어떤 로어북 항목이 어떤 키워드로 불러와졌는지 확인합니다.
-- 완성된 원고는 **작품 → 내보내기**에서 내보낼 수 있습니다.
+- 완성된 원고는 **작품 → 내보내기**에서 내보낼 수 있습니다. 메모, 비활성 항목과 지원 형식 밖의 파일은 내보내기에서 제외합니다.
 
-에이전트와 대화 테스트에는 로컬 또는 외부 LLM 연결이 필요합니다. [LLM 연결](https://atelierx.cftm.net/tutorial/connect-llm.html)
+에이전트와 대화 테스트에는 로컬 또는 외부 LLM 연결이 필요합니다. 외부 서비스에 연결할 때는 해당 서비스의 인증 정보와 모델을 준비합니다. [LLM 연결](https://atelierx.cftm.net/tutorial/connect-llm.html)
 
 ## 이미지 제작
 
@@ -48,6 +48,8 @@ Windows 10/11 x64, Microsoft Edge WebView2 Runtime, .NET Framework 4.8이 필요
 이미지를 생성하려면 로컬 ComfyUI 또는 NovelAI·PixAI에 연결합니다. 온라인 서비스는 사용자 계정과 API 키가 필요합니다.
 [이미지 환경 준비](https://atelierx.cftm.net/guide/image-setup.html)
 
+[참조 이미지로 생성](https://atelierx.cftm.net/guide/reference-generation.html)에서 Anima Ref Adapter v2·SnapRef v2a·MossRef와 감정 일괄 생성 사용법을 확인할 수 있습니다.
+
 ## 작품 관리와 보안
 
 스냅숏으로 변경 이력을 비교하고 이전 상태를 복원할 수 있습니다. 작품 꾸러미(ZIP)로 백업하거나 다른 PC로 옮길 수 있으며,
@@ -61,19 +63,72 @@ Windows 10/11 x64, Microsoft Edge WebView2 Runtime, .NET Framework 4.8이 필요
 - 보안 취약점은 [보안 정책](SECURITY.md)에 따라 비공개로 제보해 주세요.
 - 개발 환경과 PR 절차는 [기여 안내](CONTRIBUTING.md), 앱 설계는 [설계 문서](docs/README.md)에서 확인할 수 있습니다.
 
-## 서드파티 프로젝트
+## 서드파티 구성 요소
 
-- **이미지 생성 서버** · [ComfyUI](https://github.com/Comfy-Org/ComfyUI)
-- **ComfyUI 확장 노드** · [WD14 Tagger](https://github.com/pythongosssss/ComfyUI-WD14-Tagger) ·
-  [ComfyUI_essentials](https://github.com/cubiq/ComfyUI_essentials) · [Impact Pack](https://github.com/ltdrdata/ComfyUI-Impact-Pack) ·
-  [Impact Subpack](https://github.com/ltdrdata/ComfyUI-Impact-Subpack)
-- **참조 이미지** · [ComfyUI-Anima-Ref-Adapter](https://github.com/ArcAnima/ComfyUI-Anima-Ref-Adapter) ·
-  [SnapRef 원본 코드](https://github.com/ArcAnima/SnapRef) · [MossRef](https://github.com/Neon3579/MossRef)
-- **LoRA 학습** · [anima_lora](https://github.com/sorryhyun/anima_lora) · [anime_tools](https://github.com/sorryhyun/anime_tools)
-- **설치 보조 도구** · [uv](https://github.com/astral-sh/uv) · [Git for Windows (MinGit)](https://github.com/git-for-windows/git)
+### 이미지 생성과 처리
 
-설치 방법, 버전, 모델·가중치 배포처는 [외부 구성 요소 안내](https://atelierx.cftm.net/guide/external.html)에서 확인할 수 있습니다.
+- [ComfyUI](https://github.com/Comfy-Org/ComfyUI)
+- [ComfyUI-WD14-Tagger](https://github.com/pythongosssss/ComfyUI-WD14-Tagger)
+- [ComfyUI_essentials](https://github.com/cubiq/ComfyUI_essentials)
+- [ComfyUI-Impact-Pack](https://github.com/ltdrdata/ComfyUI-Impact-Pack)
+- [ComfyUI-Impact-Subpack](https://github.com/ltdrdata/ComfyUI-Impact-Subpack)
+- [ComfyUI-Anima-Ref-Adapter](https://github.com/ArcAnima/ComfyUI-Anima-Ref-Adapter)
+- [SnapRef](https://github.com/ArcAnima/SnapRef)
+- [MossRef](https://github.com/Neon3579/MossRef)
+- [rembg](https://github.com/danielgatis/rembg) · [ONNX Runtime](https://github.com/microsoft/onnxruntime) · [Ultralytics](https://github.com/ultralytics/ultralytics)
+
+### 모델 및 가중치
+
+- [Anima](https://huggingface.co/circlestone-labs/Anima): `anima-base-v1.0.safetensors`, `qwen_3_06b_base.safetensors`, `qwen_image_vae.safetensors`
+- [Anima Ref Adapter v2](https://huggingface.co/ElectronGirl/anima-ref-adapter): `anima_ref_adapter_v2_r64.safetensors`
+- [SnapRef v2a](https://huggingface.co/0ppxnhximxr/snapref-v2a): `snapref_v2a.safetensors`
+- [MossRef](https://github.com/Neon3579/MossRef/releases/tag/v2.0.0): `anime_textref_v2_bf16.safetensors`
+- [Moss-Image-Edit](https://huggingface.co/chinoll/Moss-Image-Edit): `adapter_config.json`, `adapter_model.safetensors`
+- [adetailer](https://huggingface.co/Bingsu/adetailer): `face_yolov8m.pt`, `hand_yolov8s.pt`, `person_yolov8m-seg.pt`, `person_yolov8n-seg.pt`
+- [Segment Anything](https://github.com/facebookresearch/segment-anything): `sam_vit_b_01ec64.pth`
+- [Civitai](https://civitai.com/): `PitEyeDetailer-v2-seg.pt`, `ntd11_anime_nsfw_segm_v5-variant1.pt`
+- [2x-AnimeSharpV4](https://huggingface.co/Kim2091/2x-AnimeSharpV4): `2x-AnimeSharpV4_Fast_RCAN_PU.safetensors`, `2x-AnimeSharpV4_RCAN.safetensors`
+- [UltraSharp](https://huggingface.co/Kim2091/UltraSharp): `4x-UltraSharp.safetensors`
+
+### 학습·설치 도구와 데이터
+
+- [anima_lora](https://github.com/sorryhyun/anima_lora) · [anime_tools](https://github.com/sorryhyun/anime_tools) · [kohya-ss/sd-scripts](https://github.com/kohya-ss/sd-scripts)
+- [uv](https://github.com/astral-sh/uv) · [Git for Windows (MinGit)](https://github.com/git-for-windows/git)
+- [Danbooru tag list archive](https://github.com/DraconicDragon/dbr-e621-lists-archive) (`defaults/tags/danbooru.csv`)
+
+### 온라인 연동 및 배포처
+
+- [NovelAI](https://novelai.net/) · [PixAI](https://pixai.art/)
+- [Ollama Cloud](https://ollama.com/) · [Google Gemini API](https://ai.google.dev/) · [Google Vertex AI](https://cloud.google.com/vertex-ai) · [OpenRouter](https://openrouter.ai/) · [DeepSeek](https://www.deepseek.com/)
+- [Cloudflare R2](https://www.cloudflare.com/developer-platform/products/r2/) · [Civitai](https://civitai.com/) · [Hugging Face](https://huggingface.co/)
+
+<details>
+<summary>Windows 패키징과 웹 화면 의존성</summary>
+
+- 런타임 및 GUI 구성 요소: CPython, Microsoft.Web.WebView2 SDK
+- Python 패키징 환경 ([고정 목록](packaging/requirements-windows.txt))
+  `altgraph`, `anyio`, `bottle`, `certifi`, `cffi`, `click`, `clr-loader`, `cryptography`, `h11`,
+  `httpcore`, `httpx`, `idna`, `packaging`, `pefile`, `pillow`, `proxy-tools`, `pycparser`, `pyinstaller`,
+  `pyinstaller-hooks-contrib`, `pythonnet`, `pywebview`, `pywin32-ctypes`, `ruamel-yaml`, `setuptools`, `starlette`, `typing-extensions`, `uvicorn`,
+  `watchfiles`
+- 웹 화면 실행 의존성 ([잠금 파일](web/package-lock.json))
+  `@codemirror/autocomplete`, `@codemirror/commands`, `@codemirror/lang-css`, `@codemirror/lang-html`, `@codemirror/lang-javascript`, `@codemirror/lang-markdown`, `@codemirror/language`, `@codemirror/lint`, `@codemirror/state`,
+  `@codemirror/view`, `@jridgewell/gen-mapping`, `@jridgewell/resolve-uri`, `@jridgewell/sourcemap-codec`, `@jridgewell/trace-mapping`, `@lezer/common`, `@lezer/css`, `@lezer/highlight`, `@lezer/html`,
+  `@lezer/javascript`, `@lezer/lr`, `@lezer/markdown`, `@marijn/find-cluster-break`, `@tanstack/query-core`, `@tanstack/react-query`, `@types/d3-color`, `@types/d3-drag`, `@types/d3-interpolate`,
+  `@types/d3-selection`, `@types/d3-transition`, `@types/d3-zoom`, `@types/react`, `@types/react-dom`, `@xyflow/react`, `@xyflow/system`, `any-promise`, `classcat`,
+  `commander`, `crelt`, `csstype`, `d3-color`, `d3-dispatch`, `d3-drag`, `d3-ease`, `d3-interpolate`, `d3-selection`,
+  `d3-timer`, `d3-transition`, `d3-zoom`, `fdir`, `lines-and-columns`, `lucide-react`, `marked`, `mz`, `object-assign`,
+  `picomatch`, `pirates`, `pretendard`, `react`, `react-dom`, `scheduler`, `style-mod`, `sucrase`, `thenify`,
+  `thenify-all`, `tinyglobby`, `ts-interface-checker`, `use-sync-external-store`, `w3c-keyname`, `zustand`
+
+Windows 배포 ZIP의 `THIRD_PARTY_NOTICES.md`와 `THIRD_PARTY_NOTICES.en.md`에서 실제 빌드 환경의 버전, 라이선스 메타데이터와 라이선스 원문 위치를 확인할 수 있습니다.
+
+</details>
+
+ComfyUI, 확장 노드, 모델과 학습 도구는 필요할 때 별도로 설치합니다. 설치 방법과 버전은
+[외부 구성 요소 안내](https://atelierx.cftm.net/guide/external.html)에서 확인하세요. Anima 참조 확장 노드와 예제 워크플로는
+[릴리스](https://github.com/kiritype/AtelierX/releases)의 `AtelierX-<버전>-anima-ref-adapter.zip`으로도 받을 수 있습니다.
 
 ## 라이선스
 
-[AtelierX MIT 라이선스](LICENSE) · [서드파티 라이선스 및 출처](THIRD_PARTY_NOTICES.md)
+[AtelierX MIT 라이선스](LICENSE) · [서드파티 고지 (한국어)](THIRD_PARTY_NOTICES.md) · [서드파티 고지 (English)](THIRD_PARTY_NOTICES.en.md)
