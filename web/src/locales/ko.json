@@ -229,6 +229,7 @@
   "review.candidate": "후보 {n}",
   "review.compression_title": "압축 검토 · {path}",
   "review.deleted": "삭제",
+  "review.merged_result": "위 결과 블록에 포함됨",
   "review.discard": "버리기",
   "review.image_applied": "이미지 설계에 반영했습니다.",
   "review.image_title": "이미지 프롬프트 검토 · {path}",
