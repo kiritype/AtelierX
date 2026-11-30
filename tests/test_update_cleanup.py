@@ -1,4 +1,7 @@
+import sqlite3
 import threading
+import zipfile
+from contextlib import closing
 from pathlib import Path
 
 import pytest
@@ -171,6 +174,38 @@ def test_backup_prunes_excluded_trees_and_restores_every_included_byte(paths, mo
             )
         assert source.getinfo('data/image.PNG').compress_type == zipfile.ZIP_STORED
         assert source.getinfo('data/work.md').compress_type == zipfile.ZIP_DEFLATED
+
+
+def test_backup_restores_committed_wal_transactions_during_checkpoint(paths, monkeypatch):
+    seed(paths)
+    relative = 'data/image/batches/batches.sqlite3'
+    database = paths.root / relative
+    database.parent.mkdir(parents=True)
+    write = zipfile.ZipFile.write
+    with closing(sqlite3.connect(database)) as live:
+        live.execute('PRAGMA journal_mode=WAL')
+        live.execute('CREATE TABLE jobs (id INTEGER)')
+        live.execute('INSERT INTO jobs VALUES (1)')
+        live.commit()
+        live.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+        live.execute('INSERT INTO jobs VALUES (2)')
+        live.commit()
+        assert database.with_name(database.name + '-wal').stat().st_size > 0
+
+        def checkpoint_after_database(archive, path, arcname, **kwargs):
+            write(archive, path, arcname, **kwargs)
+            if arcname == relative:
+                live.execute('PRAGMA wal_checkpoint(TRUNCATE)')
+
+        monkeypatch.setattr(zipfile.ZipFile, 'write', checkpoint_after_database)
+        backup = Updater(paths)._backup('v9.9.9')
+
+    restored = paths.root / 'restored.sqlite3'
+    with zipfile.ZipFile(backup) as archive:
+        assert not any(name.startswith(relative + '-') for name in archive.namelist())
+        restored.write_bytes(archive.read(relative))
+    with closing(sqlite3.connect(restored)) as copy:
+        assert copy.execute('SELECT id FROM jobs ORDER BY id').fetchall() == [(1,), (2,)]
 
 
 @pytest.mark.parametrize(

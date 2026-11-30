@@ -16,10 +16,13 @@ import logging
 import os
 import re
 import shutil
+import sqlite3
 import subprocess
 import sys
+import tempfile
 import threading
 import zipfile
+from contextlib import closing
 from datetime import datetime
 from pathlib import Path, PurePosixPath
 
@@ -37,6 +40,10 @@ logger = logging.getLogger(__name__)
 USER_DATA = ('config', 'state', 'data', 'output')
 ASSET = re.compile(r'^AtelierX-(\d+\.\d+\.\d+)-windows-x64\.zip$')
 TIMEOUT = httpx.Timeout(connect=10, read=120, write=30, pool=10)
+BACKUP_DATABASES = ('data/image/batches/batches.sqlite3', 'data/image/tools/tools.sqlite3')
+DATABASE_SIDECARS = {
+    f'{database}{suffix}' for database in BACKUP_DATABASES for suffix in ('-wal', '-shm', '-journal')
+}
 
 SCRIPT = r"""param([string]$Params, [switch]$NoStart)
 # AtelierX in-app update: swap the program files once the app has closed, then start the new version.
@@ -337,23 +344,42 @@ class Updater:
         root = Path(self.paths.root)
         stamp = datetime.now().astimezone().strftime('%Y%m%d-%H%M%S')
         target = self.folder / f'backup-before-{tag}-{stamp}.zip'
-        with zipfile.ZipFile(target, 'w', zipfile.ZIP_DEFLATED, compresslevel=1, allowZip64=True) as archive:
-            for path in self._backup_files():
-                stored = path.suffix.lower() in {
-                    '.png',
-                    '.jpg',
-                    '.jpeg',
-                    '.webp',
-                    '.zip',
-                    '.gz',
-                    '.7z',
-                    '.mp4',
-                }
-                archive.write(
-                    path,
-                    path.relative_to(root).as_posix(),
-                    compress_type=zipfile.ZIP_STORED if stored else zipfile.ZIP_DEFLATED,
-                )
+        with tempfile.TemporaryDirectory(dir=self.folder) as temporary:
+            scratch = Path(temporary)
+            staged = scratch / target.name
+            with zipfile.ZipFile(
+                staged, 'w', zipfile.ZIP_DEFLATED, compresslevel=1, allowZip64=True
+            ) as archive:
+                for path in self._backup_files():
+                    relative = path.relative_to(root).as_posix()
+                    if relative in DATABASE_SIDECARS:
+                        continue
+                    if relative in BACKUP_DATABASES:
+                        snapshot = scratch / path.name
+                        # SQLite holds a consistent read snapshot, including committed WAL updates.
+                        with (
+                            closing(
+                                sqlite3.connect(path.resolve().as_uri() + '?mode=ro', uri=True)
+                            ) as source,
+                            closing(sqlite3.connect(snapshot)) as copy,
+                        ):
+                            source.backup(copy)
+                            copy.execute('PRAGMA journal_mode=DELETE')
+                        path = snapshot
+                    stored = path.suffix.lower() in {
+                        '.png',
+                        '.jpg',
+                        '.jpeg',
+                        '.webp',
+                        '.zip',
+                        '.gz',
+                        '.7z',
+                        '.mp4',
+                    }
+                    archive.write(
+                        path, relative, compress_type=zipfile.ZIP_STORED if stored else zipfile.ZIP_DEFLATED
+                    )
+            staged.replace(target)
         return target
 
     # --- swap -------------------------------------------------------------------------------------------------------
