@@ -1,9 +1,13 @@
 import io
 import json
 import os
+import zipfile
+from types import SimpleNamespace
 
+import pytest
 from PIL import Image
 
+from atelierx.image.deploy.upload import DeployUploads
 from atelierx.image.gallery import Gallery
 from atelierx.image.reviews import ReviewStore
 
@@ -115,6 +119,63 @@ def test_an_adopted_image_replaced_within_a_rescan_is_not_exported(paths):
     target.write_bytes(_png((255, 0, 0)) + b'changed')
     _touch_later(target)
     assert reviews.plan_export({})['count'] == 0
+
+
+@pytest.mark.parametrize('strip_metadata', [False, True])
+def test_zip_rechecks_adopted_bytes_after_planning(paths, monkeypatch, strip_metadata):
+    image = _image(paths, A)
+    reviews = ReviewStore(paths, Gallery(paths))
+    reviews.review({'verdict': 'pass', 'items': [A]})
+    body = {'strip_metadata': strip_metadata}
+    archive_path, _ = reviews.export_zip(body)
+    try:
+        with zipfile.ZipFile(archive_path) as archive:
+            assert len(archive.namelist()) == 2
+    finally:
+        archive_path.unlink()
+    plan_export = reviews.plan_export
+
+    def replace_after_plan(*args, **kwargs):
+        plan = plan_export(*args, **kwargs)
+        image.write_bytes(_png((255, 0, 0)))
+        return plan
+
+    monkeypatch.setattr(reviews, 'plan_export', replace_after_plan)
+    with pytest.raises(ValueError) as error:
+        reviews.export_zip(body)
+    assert error.value.args[0].key == 'server.gallery.adopted_changed'
+
+
+def test_upload_rechecks_adopted_bytes_after_planning(paths, monkeypatch):
+    _image(paths, A)
+    later = _image(paths, B)
+    reviews = ReviewStore(paths, Gallery(paths))
+    reviews.review({'verdict': 'pass', 'items': [A, B]})
+    hashes = reviews.plan_export({}, include_hashes=True)['source_hashes']
+    uploads = DeployUploads(SimpleNamespace(reviews=reviews))
+    uploads.runs['run'] = {
+        'status': 'running',
+        'target': 'r2',
+        'target_name': 'R2',
+        'destination': {},
+        'results': [],
+        'done': 0,
+    }
+    monkeypatch.setattr(uploads, '_record', lambda *_: None)
+    sent = []
+
+    def put(key, *_):
+        sent.append(key)
+        later.write_bytes(_png((255, 0, 0)))
+
+    bucket = SimpleNamespace(head=lambda _: None, put=put)
+    rows = [{'source': path, 'path': path, 'adopted_sha256': hashes[path]} for path in (A, B)]
+    uploads._run('run', bucket, rows, None)
+
+    assert sent == [A]
+    first, second = uploads.runs['run']['results']
+    assert first['ok'] and second['status'] == 'failed'
+    assert second['error'].key == 'server.gallery.adopted_changed'
 
 
 def test_the_measure_tool_keeps_a_named_folder(tmp_path):

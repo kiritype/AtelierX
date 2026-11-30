@@ -402,7 +402,7 @@ class ReviewStore:
             return self.state.get('revision', 0)
 
     # --- export -----------------------------------------------------------------------------------------------------
-    def plan_export(self, filters):
+    def plan_export(self, filters, *, include_hashes=False):
         """Adopted images in scope, plus the combinations in scope that have images but nothing adopted."""
         filters = filters or {}
         items = [i for i in self.gallery.snapshot_items() if i['kind'] == 'image']
@@ -418,6 +418,7 @@ class ReviewStore:
         with self.lock:
             adopted = dict(self.state['adopted'])
         plan = []
+        hashes = {}
         for key, pointer in adopted.items():
             item = by_path.get(pointer['path'])
             if item is None or _key(combo_of(item)) != key:
@@ -430,6 +431,7 @@ class ReviewStore:
             except (OSError, ValueError):
                 continue
             plan.append(item)
+            hashes[item['path']] = pointer['sha256']
         self.flush_hashes()
         chosen = {combo_of(i) for i in plan}
         missing = sorted({combo_of(i) for i in items} - chosen)
@@ -443,11 +445,26 @@ class ReviewStore:
             'manifest': sources,
             'collisions': collisions,
         }
+        if include_hashes:
+            plan['source_hashes'] = hashes
         return self.adjust_plan(plan, filters) if self.adjust_plan else plan
+
+    def read_adopted(self, relative, expected_sha256):
+        """Verify the same bytes that will leave the app."""
+        raw = self.gallery.safe_path(relative).read_bytes()
+        if hashlib.sha256(raw).hexdigest() != expected_sha256:
+            raise ValueError(
+                Msg(
+                    'server.gallery.adopted_changed',
+                    'An adopted image changed: {path}. Review and adopt it again.',
+                    path=relative,
+                )
+            )
+        return raw
 
     def export_zip(self, body):
         filters = body.get('filters') or {}
-        plan = self.plan_export(filters)
+        plan = self.plan_export(filters, include_hashes=True)
         if not plan['files']:
             raise ValueError(Msg('server.gallery.nothing_adopted', 'No adopted images in this scope.'))
         if plan['missing'] and not body.get('allow_partial'):
@@ -472,12 +489,11 @@ class ReviewStore:
         try:
             with zipfile.ZipFile(target, 'w', compression=zipfile.ZIP_STORED, allowZip64=True) as archive:
                 for entry, relative in sorted(plan['files'].items()):
-                    source = self.gallery.safe_path(relative)
+                    raw = self.read_adopted(relative, plan['source_hashes'][relative])
                     if body.get('strip_metadata'):
                         # For sharing: the pixels only, without prompts, workflow or settings.
-                        archive.writestr(entry, _without_metadata(source))
-                    else:
-                        archive.write(source, entry)
+                        raw = _without_metadata(io.BytesIO(raw))
+                    archive.writestr(entry, raw)
                 archive.writestr(
                     'manifest.json',
                     json.dumps({'source_to_export': plan['manifest']}, ensure_ascii=False, indent=2),
