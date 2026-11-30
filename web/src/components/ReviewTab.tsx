@@ -8,6 +8,7 @@ import EditorTaskReview from './EditorTaskReview';
 import AgentFileReview from './AgentFileReview';
 import { Sources } from './ImageDesign';
 import { picked } from '../lib/designSource';
+import { chooseCompressionBlock, compressionRange, normalizeCompressionChoice, type CompressionCandidate } from '../lib/compressionChoice';
 
 const utf8 = (text: string) => new TextEncoder().encode(text).length;
 
@@ -47,17 +48,17 @@ function useFinish(workId: string, onDone: () => void) {
 function CompressionReview({ workId, draft, onDone }: { workId: string; draft: any; onDone: () => void }) {
   const toast = useToast();
   const finish = useFinish(workId, onDone);
-  const candidates: any[] = draft.candidates;
-  const blocks: any[] = draft.blocks ?? [];
+  const candidates: CompressionCandidate[] = draft.candidates;
+  const blocks: { n: number; text: string }[] = draft.blocks ?? [];
   // choice per original block number: -1 = original, n = candidate index
-  const [choice, setChoice] = useState<Record<number, number>>(() => draft.composition?.choice ?? Object.fromEntries(blocks.map((b) => [b.n, 0])));
+  const [choice, setChoice] = useState(() => normalizeCompressionChoice(candidates, blocks, draft.composition?.choice ?? {}));
   const [edits, setEdits] = useState<Record<number, string>>(draft.composition?.edits ?? {});
   const [onlyChanged, setOnlyChanged] = useState(false);
   const pending = draft.status === 'pending';
 
   const resultOf = (n: number, c: number) => {
     if (c < 0) return blocks.find((b) => b.n === n)?.text ?? '';
-    const hit = candidates[c].blocks.find((r: any) => r.from <= n && n <= r.to);
+    const hit = compressionRange(candidates, n, c);
     if (!hit) return '';
     return hit.from === n ? hit.text ?? '' : null; // merged blocks show once
   };
@@ -65,12 +66,11 @@ function CompressionReview({ workId, draft, onDone }: { workId: string; draft: a
   const composed = useMemo(() => {
     const parts: string[] = [];
     for (const block of blocks) {
-      if (edits[block.n] !== undefined) {
-        parts.push(edits[block.n]);
-        continue;
-      }
       const text = resultOf(block.n, choice[block.n] ?? 0);
-      if (text) parts.push(text);
+      if (text !== null) {
+        const edited = edits[block.n];
+        if (edited !== undefined || text) parts.push(edited ?? text);
+      }
     }
     return parts.join('\n\n') + '\n';
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -147,25 +147,28 @@ function CompressionReview({ workId, draft, onDone }: { workId: string; draft: a
           {blocks.map((block) => {
             const picked = choice[block.n] ?? 0;
             const texts = candidates.map((_, i) => resultOf(block.n, i));
+            const selected = resultOf(block.n, picked);
+            const choose = (candidate: number) =>
+              setChoice(current => chooseCompressionBlock(candidates, current, block.n, candidate));
             if (onlyChanged && texts.every((x) => x === block.text)) return null;
             return (
               <div key={block.n} className="review-row">
                 <div className="faint">B{block.n}</div>
-                <div className={`pick${picked === -1 ? ' on' : ''}`} onClick={() => pending && setChoice({ ...choice, [block.n]: -1 })}>
+                <div className={`pick${picked === -1 ? ' on' : ''}`} onClick={() => pending && choose(-1)}>
                   {block.text}
                 </div>
                 {texts.map((text, i) => (
-                  <div key={i} className={`pick${picked === i ? ' on' : ''}`} onClick={() => pending && setChoice({ ...choice, [block.n]: i })}>
+                  <div key={i} className={`pick${picked === i ? ' on' : ''}`} onClick={() => pending && choose(i)}>
                     {text === null ? <span className="faint">↑</span> : text || <span className="faint">{t('review.deleted')}</span>}
                   </div>
                 ))}
                 <div>
-                  <textarea
+                  {selected === null ? <span className="faint">{t('review.merged_result')}</span> : <textarea
                     style={{ width: '100%', minHeight: 40, border: edits[block.n] !== undefined ? '1px solid var(--accent)' : undefined }}
                     disabled={!pending}
-                    value={edits[block.n] ?? resultOf(block.n, picked) ?? ''}
+                    value={edits[block.n] ?? selected}
                     onChange={(e) => setEdits({ ...edits, [block.n]: e.target.value })}
-                  />
+                  />}
                 </div>
               </div>
             );

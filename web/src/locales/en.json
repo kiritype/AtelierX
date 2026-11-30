@@ -222,6 +222,7 @@
   "review.candidate": "Candidate {n}",
   "review.compression_title": "Compression review · {path}",
   "review.deleted": "deleted",
+  "review.merged_result": "Included in the result above",
   "review.discard": "Discard",
   "review.image_applied": "Applied to the image design.",
   "review.image_title": "Image prompt review · {path}",
