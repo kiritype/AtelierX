@@ -111,6 +111,8 @@ cd web && npm test && npm run typecheck && npm run build
 
 ## Design documents and decisions
 
+- The Korean `README.md` and `THIRD_PARTY_NOTICES.md` are the source documents. Update them first, then align the English versions
+  in structure and facts. List third-party components in both READMEs and link to the notices in both languages.
 - Feature designs live in `docs/features/`, one document per area; see [docs/features/README.md](docs/features/README.md).
 - Decisions are recorded in [docs/decisions/](docs/decisions/), one file per decision. When a published decision changes,
   add a new record that supersedes it instead of editing the old one.

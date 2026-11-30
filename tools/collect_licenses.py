@@ -3,9 +3,8 @@
 Run with the packaging Python environment after frontend dependencies are installed:
     python tools/collect_licenses.py dist/<build>/AtelierX
 
-The output contains THIRD_PARTY_NOTICES.md and the license texts found in that
-environment. Missing texts are reported for review; this tool does not infer a
-license where package metadata does not declare one.
+The output contains Korean and English third-party notices and the license
+texts found in that environment. Missing texts are reported for review.
 """
 
 from __future__ import annotations
@@ -268,8 +267,6 @@ def copy_license_files_from_paths(sources: list[Path], destination: Path, output
 def collect(output: Path) -> None:
     output.mkdir(parents=True, exist_ok=True)
     notice = [
-        '# Third-party notices',
-        '',
         'This report is generated from the packaging Python environment, its Python distribution metadata, and the locked production dependencies in `web/package-lock.json`. It records metadata as supplied by those packages; it is not a legal review. Review entries marked as missing before distribution.',
         '',
         '## Python runtime',
@@ -335,20 +332,20 @@ def collect(output: Path) -> None:
             '',
             '- AtelierX source: [MIT License](LICENSE).',
             '- Separately installed ComfyUI extensions, trainers and model files are not part of this collection. Their own repositories or download pages provide their terms.',
-            '',
-            '## Source repository notices',
-            '',
         ]
     )
-    source_notices = ROOT / 'THIRD_PARTY_NOTICES.md'
-    notice.append(source_notices.read_text(encoding='utf-8').rstrip())
-    notice.append('')
-    (output / 'THIRD_PARTY_NOTICES.md').write_text('\n'.join(notice), encoding='utf-8')
+    inventory = '\n'.join(notice).rstrip()
+    for filename, heading in (
+        ('THIRD_PARTY_NOTICES.md', 'Windows 패키징에서 수집한 라이선스 목록'),
+        ('THIRD_PARTY_NOTICES.en.md', 'Windows packaging license inventory'),
+    ):
+        source_notice = (ROOT / filename).read_text(encoding='utf-8').rstrip()
+        (output / filename).write_text(f'{source_notice}\n\n## {heading}\n\n{inventory}\n', encoding='utf-8')
 
 
 def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('output', type=Path, help='directory to receive THIRD_PARTY_NOTICES.md and licenses/')
+    parser.add_argument('output', type=Path, help='directory to receive both notice files and licenses/')
     args = parser.parse_args()
     collect(args.output.resolve())
     return 0
