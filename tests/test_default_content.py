@@ -35,8 +35,10 @@ def package(kind):
         ).encode()
     buffer = io.BytesIO()
     with zipfile.ZipFile(buffer, 'w') as archive:
+        # The catalog hashes these bytes and the same fixture is rebuilt later in the test.
+        # ZipInfo keeps entry timestamps fixed instead of reading the current clock.
         archive.writestr(
-            'atelierx-presets.json',
+            zipfile.ZipInfo('atelierx-presets.json'),
             json.dumps(
                 {
                     'kind': 'atelierx-style-presets',
@@ -47,7 +49,7 @@ def package(kind):
             ),
         )
         archive.writestr(
-            'presets/ink.json',
+            zipfile.ZipInfo('presets/ink.json'),
             json.dumps(
                 {
                     'schema_version': 4,
@@ -69,7 +71,8 @@ def package(kind):
             ),
         )
         archive.writestr(
-            'common/fixture-quality.json', json.dumps({'name': 'Quality', 'prompt': ['fixture-quality']})
+            zipfile.ZipInfo('common/fixture-quality.json'),
+            json.dumps({'name': 'Quality', 'prompt': ['fixture-quality']}),
         )
     return buffer.getvalue()
 
