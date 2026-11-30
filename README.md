@@ -67,59 +67,69 @@ Windows 10/11 x64, Microsoft Edge WebView2 Runtime, .NET Framework 4.8이 필요
 
 ### 이미지 생성과 처리
 
-- [ComfyUI](https://github.com/Comfy-Org/ComfyUI)
-- [ComfyUI-WD14-Tagger](https://github.com/pythongosssss/ComfyUI-WD14-Tagger)
-- [ComfyUI_essentials](https://github.com/cubiq/ComfyUI_essentials)
-- [ComfyUI-Impact-Pack](https://github.com/ltdrdata/ComfyUI-Impact-Pack)
-- [ComfyUI-Impact-Subpack](https://github.com/ltdrdata/ComfyUI-Impact-Subpack)
-- [ComfyUI-Anima-Ref-Adapter](https://github.com/ArcAnima/ComfyUI-Anima-Ref-Adapter)
-- [SnapRef](https://github.com/ArcAnima/SnapRef)
-- [MossRef](https://github.com/Neon3579/MossRef)
-- [rembg](https://github.com/danielgatis/rembg) · [ONNX Runtime](https://github.com/microsoft/onnxruntime) · [Ultralytics](https://github.com/ultralytics/ultralytics)
+| 구성 요소 | 용도 | 설치·연동 |
+| --- | --- | --- |
+| [ComfyUI](https://github.com/Comfy-Org/ComfyUI) | 이미지 생성·후처리 | 사용자가 설치한 서버에 연결 |
+| [ComfyUI-WD14-Tagger](https://github.com/pythongosssss/ComfyUI-WD14-Tagger) | WD14 이미지 태깅 | 설정 → 설치 |
+| [ComfyUI_essentials](https://github.com/cubiq/ComfyUI_essentials) | 배경 제거 노드 | 설정 → 설치 |
+| [ComfyUI-Impact-Pack](https://github.com/ltdrdata/ComfyUI-Impact-Pack) | 얼굴·손 등 디테일러 | 설정 → 설치 |
+| [ComfyUI-Impact-Subpack](https://github.com/ltdrdata/ComfyUI-Impact-Subpack) | 객체 감지·세그멘테이션 | 설정 → 설치 |
+| [ComfyUI-Anima-Ref-Adapter](https://github.com/ArcAnima/ComfyUI-Anima-Ref-Adapter) | Anima·SnapRef 참조 이미지 생성 | 선택 설치 또는 별도 ZIP |
+| [SnapRef](https://github.com/ArcAnima/SnapRef) | SnapRef 참조 생성의 원본 코드 | Anima Ref Adapter 통합 노드에서 사용 |
+| [MossRef](https://github.com/Neon3579/MossRef) | MOSS 참조 이미지 생성 | ComfyUI에 직접 설치 |
+| [rembg](https://github.com/danielgatis/rembg) | 배경 제거 라이브러리 | ComfyUI 확장 노드 의존성 |
+| [ONNX Runtime](https://github.com/microsoft/onnxruntime) | 배경 제거 모델 추론 | ComfyUI 확장 노드 의존성 |
+| [Ultralytics](https://github.com/ultralytics/ultralytics) | 인물 마스크와 검열 영역 감지 | ComfyUI 확장 노드 의존성 |
 
 ### 모델 및 가중치
 
-- [Anima](https://huggingface.co/circlestone-labs/Anima): `anima-base-v1.0.safetensors`, `qwen_3_06b_base.safetensors`, `qwen_image_vae.safetensors`
-- [Anima Ref Adapter v2](https://huggingface.co/ElectronGirl/anima-ref-adapter): `anima_ref_adapter_v2_r64.safetensors`
-- [SnapRef v2a](https://huggingface.co/0ppxnhximxr/snapref-v2a): `snapref_v2a.safetensors`
-- [MossRef](https://github.com/Neon3579/MossRef/releases/tag/v2.0.0): `anime_textref_v2_bf16.safetensors`
-- [Moss-Image-Edit](https://huggingface.co/chinoll/Moss-Image-Edit): `adapter_config.json`, `adapter_model.safetensors`
-- [adetailer](https://huggingface.co/Bingsu/adetailer): `face_yolov8m.pt`, `hand_yolov8s.pt`, `person_yolov8m-seg.pt`, `person_yolov8n-seg.pt`
-- [Segment Anything](https://github.com/facebookresearch/segment-anything): `sam_vit_b_01ec64.pth`
-- [Civitai](https://civitai.com/): `PitEyeDetailer-v2-seg.pt`, `ntd11_anime_nsfw_segm_v5-variant1.pt`
-- [2x-AnimeSharpV4](https://huggingface.co/Kim2091/2x-AnimeSharpV4): `2x-AnimeSharpV4_Fast_RCAN_PU.safetensors`, `2x-AnimeSharpV4_RCAN.safetensors`
-- [UltraSharp](https://huggingface.co/Kim2091/UltraSharp): `4x-UltraSharp.safetensors`
+| 모델·출처 | 용도 | 파일 |
+| --- | --- | --- |
+| [Anima](https://huggingface.co/circlestone-labs/Anima) | LoRA 학습용 기반 모델·인코더·VAE | `anima-base-v1.0.safetensors`<br>`qwen_3_06b_base.safetensors`<br>`qwen_image_vae.safetensors` |
+| [Anima Ref Adapter v2](https://huggingface.co/ElectronGirl/anima-ref-adapter) | Anima 참조 이미지 생성 | `anima_ref_adapter_v2_r64.safetensors` |
+| [SnapRef v2a](https://huggingface.co/0ppxnhximxr/snapref-v2a) | SnapRef 참조 이미지 생성 | `snapref_v2a.safetensors` |
+| [MossRef](https://github.com/Neon3579/MossRef/releases/tag/v2.0.0) | MOSS 참조 이미지 생성 | `anime_textref_v2_bf16.safetensors` |
+| [Moss-Image-Edit](https://huggingface.co/chinoll/Moss-Image-Edit) | MOSS 편집 어댑터 | `adapter_config.json`<br>`adapter_model.safetensors` |
+| [adetailer](https://huggingface.co/Bingsu/adetailer) | 얼굴·손·인물 감지 | `face_yolov8m.pt`<br>`hand_yolov8s.pt`<br>`person_yolov8m-seg.pt`<br>`person_yolov8n-seg.pt` |
+| [Segment Anything](https://github.com/facebookresearch/segment-anything) | 마스크 생성 | `sam_vit_b_01ec64.pth` |
+| [Civitai](https://civitai.com/) | 눈·검열 영역 감지 모델 (직접 받기) | `PitEyeDetailer-v2-seg.pt`<br>`ntd11_anime_nsfw_segm_v5-variant1.pt` |
+| [2x-AnimeSharpV4](https://huggingface.co/Kim2091/2x-AnimeSharpV4) | 2배 업스케일 | `2x-AnimeSharpV4_Fast_RCAN_PU.safetensors`<br>`2x-AnimeSharpV4_RCAN.safetensors` |
+| [UltraSharp](https://huggingface.co/Kim2091/UltraSharp) | 4배 업스케일 | `4x-UltraSharp.safetensors` |
 
 ### 학습·설치 도구와 데이터
 
-- [anima_lora](https://github.com/sorryhyun/anima_lora) · [anime_tools](https://github.com/sorryhyun/anime_tools) · [kohya-ss/sd-scripts](https://github.com/kohya-ss/sd-scripts)
-- [uv](https://github.com/astral-sh/uv) · [Git for Windows (MinGit)](https://github.com/git-for-windows/git)
-- [Danbooru tag list archive](https://github.com/DraconicDragon/dbr-e621-lists-archive) (`defaults/tags/danbooru.csv`)
+| 구성 요소 | 용도 |
+| --- | --- |
+| [anima_lora](https://github.com/sorryhyun/anima_lora) | Anima LoRA 학습 |
+| [anime_tools](https://github.com/sorryhyun/anime_tools) | 학습 데이터 전처리 보조 |
+| [kohya-ss/sd-scripts](https://github.com/kohya-ss/sd-scripts) | anima_lora가 사용하는 원본 코드 |
+| [uv](https://github.com/astral-sh/uv) | 학습용 Python 환경 준비 |
+| [Git for Windows (MinGit)](https://github.com/git-for-windows/git) | 확장 노드와 학습 도구 설치 |
+| [Danbooru tag list archive](https://github.com/DraconicDragon/dbr-e621-lists-archive) | 기본 태그 데이터 (`defaults/tags/danbooru.csv`) |
 
 ### 온라인 연동 및 배포처
 
-- [NovelAI](https://novelai.net/) · [PixAI](https://pixai.art/)
-- [Ollama Cloud](https://ollama.com/) · [Google Gemini API](https://ai.google.dev/) · [Google Vertex AI](https://cloud.google.com/vertex-ai) · [OpenRouter](https://openrouter.ai/) · [DeepSeek](https://www.deepseek.com/)
-- [Cloudflare R2](https://www.cloudflare.com/developer-platform/products/r2/) · [Civitai](https://civitai.com/) · [Hugging Face](https://huggingface.co/)
+| 서비스 | 용도 |
+| --- | --- |
+| [NovelAI](https://novelai.net/) | 온라인 이미지 생성 |
+| [PixAI](https://pixai.art/) | 온라인 이미지 생성 |
+| [Ollama Cloud](https://ollama.com/) | 외부 LLM 연결 프리셋 |
+| [Google Gemini API](https://ai.google.dev/) | 외부 LLM 연결 프리셋 |
+| [Google Vertex AI](https://cloud.google.com/vertex-ai) | 외부 LLM 연결 프리셋 |
+| [OpenRouter](https://openrouter.ai/) | 외부 LLM 연결 프리셋 |
+| [DeepSeek](https://www.deepseek.com/) | 외부 LLM 연결 프리셋 |
+| [Cloudflare R2](https://www.cloudflare.com/developer-platform/products/r2/) | 채택 이미지 배포 |
+| [Civitai](https://civitai.com/) | 모델 검색과 다운로드 |
+| [Hugging Face](https://huggingface.co/) | 모델·가중치 배포처 |
 
 <details>
 <summary>Windows 패키징과 웹 화면 의존성</summary>
 
-- 런타임 및 GUI 구성 요소: CPython, Microsoft.Web.WebView2 SDK
-- Python 패키징 환경 ([고정 목록](packaging/requirements-windows.txt))
-  `altgraph`, `anyio`, `bottle`, `certifi`, `cffi`, `click`, `clr-loader`, `cryptography`, `h11`,
-  `httpcore`, `httpx`, `idna`, `packaging`, `pefile`, `pillow`, `proxy-tools`, `pycparser`, `pyinstaller`,
-  `pyinstaller-hooks-contrib`, `pythonnet`, `pywebview`, `pywin32-ctypes`, `ruamel-yaml`, `setuptools`, `starlette`, `typing-extensions`, `uvicorn`,
-  `watchfiles`
-- 웹 화면 실행 의존성 ([잠금 파일](web/package-lock.json))
-  `@codemirror/autocomplete`, `@codemirror/commands`, `@codemirror/lang-css`, `@codemirror/lang-html`, `@codemirror/lang-javascript`, `@codemirror/lang-markdown`, `@codemirror/language`, `@codemirror/lint`, `@codemirror/state`,
-  `@codemirror/view`, `@jridgewell/gen-mapping`, `@jridgewell/resolve-uri`, `@jridgewell/sourcemap-codec`, `@jridgewell/trace-mapping`, `@lezer/common`, `@lezer/css`, `@lezer/highlight`, `@lezer/html`,
-  `@lezer/javascript`, `@lezer/lr`, `@lezer/markdown`, `@marijn/find-cluster-break`, `@tanstack/query-core`, `@tanstack/react-query`, `@types/d3-color`, `@types/d3-drag`, `@types/d3-interpolate`,
-  `@types/d3-selection`, `@types/d3-transition`, `@types/d3-zoom`, `@types/react`, `@types/react-dom`, `@xyflow/react`, `@xyflow/system`, `any-promise`, `classcat`,
-  `commander`, `crelt`, `csstype`, `d3-color`, `d3-dispatch`, `d3-drag`, `d3-ease`, `d3-interpolate`, `d3-selection`,
-  `d3-timer`, `d3-transition`, `d3-zoom`, `fdir`, `lines-and-columns`, `lucide-react`, `marked`, `mz`, `object-assign`,
-  `picomatch`, `pirates`, `pretendard`, `react`, `react-dom`, `scheduler`, `style-mod`, `sucrase`, `thenify`,
-  `thenify-all`, `tinyglobby`, `ts-interface-checker`, `use-sync-external-store`, `w3c-keyname`, `zustand`
+| 구분 | 구성 요소 |
+| --- | --- |
+| 런타임 및 GUI | CPython · Microsoft.Web.WebView2 SDK |
+| Python 패키징 환경 ([고정 목록](packaging/requirements-windows.txt)) | `altgraph`, `anyio`, `bottle`, `certifi`, `cffi`<br>`click`, `clr-loader`, `cryptography`, `h11`, `httpcore`<br>`httpx`, `idna`, `packaging`, `pefile`, `pillow`<br>`proxy-tools`, `pycparser`, `pyinstaller`, `pyinstaller-hooks-contrib`, `pythonnet`<br>`pywebview`, `pywin32-ctypes`, `ruamel-yaml`, `setuptools`, `starlette`<br>`typing-extensions`, `uvicorn`, `watchfiles` |
+| 웹 화면 실행 의존성 ([잠금 파일](web/package-lock.json)) | `@codemirror/autocomplete`, `@codemirror/commands`, `@codemirror/lang-css`, `@codemirror/lang-html`, `@codemirror/lang-javascript`<br>`@codemirror/lang-markdown`, `@codemirror/language`, `@codemirror/lint`, `@codemirror/state`, `@codemirror/view`<br>`@jridgewell/gen-mapping`, `@jridgewell/resolve-uri`, `@jridgewell/sourcemap-codec`, `@jridgewell/trace-mapping`, `@lezer/common`<br>`@lezer/css`, `@lezer/highlight`, `@lezer/html`, `@lezer/javascript`, `@lezer/lr`<br>`@lezer/markdown`, `@marijn/find-cluster-break`, `@tanstack/query-core`, `@tanstack/react-query`, `@types/d3-color`<br>`@types/d3-drag`, `@types/d3-interpolate`, `@types/d3-selection`, `@types/d3-transition`, `@types/d3-zoom`<br>`@types/react`, `@types/react-dom`, `@xyflow/react`, `@xyflow/system`, `any-promise`<br>`classcat`, `commander`, `crelt`, `csstype`, `d3-color`<br>`d3-dispatch`, `d3-drag`, `d3-ease`, `d3-interpolate`, `d3-selection`<br>`d3-timer`, `d3-transition`, `d3-zoom`, `fdir`, `lines-and-columns`<br>`lucide-react`, `marked`, `mz`, `object-assign`, `picomatch`<br>`pirates`, `pretendard`, `react`, `react-dom`, `scheduler`<br>`style-mod`, `sucrase`, `thenify`, `thenify-all`, `tinyglobby`<br>`ts-interface-checker`, `use-sync-external-store`, `w3c-keyname`, `zustand` |
 
 Windows 배포 ZIP의 `THIRD_PARTY_NOTICES.md`와 `THIRD_PARTY_NOTICES.en.md`에서 실제 빌드 환경의 버전, 라이선스 메타데이터와 라이선스 원문 위치를 확인할 수 있습니다.
 
