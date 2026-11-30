@@ -388,14 +388,14 @@ class GenerationMixin:
             job['seed'] = source['snapshot']['settings']['seed']
             job['snapshot']['settings']['seed'] = job['seed']
         job['snapshot']['run_created_at'] = job['created_at']
-        self.queue.add([job])
+        self.queue.add([job], rollback_on_save_error=True)
         return {'job_id': job['id']}
 
     def enqueue_single(self, work, body, *, reference_entry=None):
         """Queue one free-prompt image, optionally scoped to an existing work."""
         self.queue.check_room(1)
         job = self._single_job(work, body, reference_entry=reference_entry)
-        self.queue.add([job])
+        self.queue.add([job], rollback_on_save_error=True)
         return {'job_id': job['id']}
 
     def _single_job(self, work, body, *, reference_entry, prompts_are_composed=False):

@@ -6,6 +6,7 @@ from threading import Barrier, RLock
 
 import pytest
 
+from atelierx.image.generation import GenerationMixin
 from atelierx.image.job_queue import MAX_QUEUED, JobQueue
 
 
@@ -65,3 +66,25 @@ def test_concurrent_add_and_retry_cannot_both_take_the_last_slot(tmp_path):
     assert bool(attached) == (results[1] == 'accepted')
     queue.load()
     assert queue.queued_count() == MAX_QUEUED
+
+
+@pytest.mark.parametrize('reference', [None, {'id': 'sample'}])
+def test_failed_single_submission_is_rolled_back_before_retry(tmp_path, monkeypatch, reference):
+    generation = GenerationMixin()
+    generation.queue = queue_at(tmp_path, 0)
+    queue = generation.queue
+    job = {'id': 'new', 'status': 'queued'}
+    monkeypatch.setattr(generation, '_single_job', lambda *_args, **_kwargs: job.copy())
+
+    def fail():
+        raise PermissionError('queue write failed')
+
+    with monkeypatch.context() as context:
+        context.setattr(queue, 'persist', fail)
+        with pytest.raises(PermissionError):
+            generation.enqueue_single(None, {}, reference_entry=reference)
+
+    assert queue.queued_count() == 0
+    assert generation.enqueue_single(None, {}, reference_entry=reference) == {'job_id': 'new'}
+    queue.load()
+    assert queue.queued_count() == 1
