@@ -375,6 +375,7 @@
   "test.start": "시작 상황",
   "test.no_start": "시작 상황 없이 (사용자가 먼저)",
   "test.start_locked": "대화 중에는 바꿀 수 없음",
+  "test.opening_load_failed": "시작 상황을 불러오지 못했습니다.",
   "test.rendered": "렌더링 보기",
   "test.raw": "원문 보기",
   "test.loaded": "불러온 내용",

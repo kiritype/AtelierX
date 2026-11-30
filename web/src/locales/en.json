@@ -333,6 +333,7 @@
   "test.start": "Start situation",
   "test.no_start": "No start situation (user speaks first)",
   "test.start_locked": "locked during a conversation",
+  "test.opening_load_failed": "Could not load the opening scene.",
   "test.rendered": "Show rendered",
   "test.raw": "Show raw",
   "test.loaded": "Loaded",

@@ -52,7 +52,7 @@ export default function TestScreen({ workId, active, openItem }: { workId: strin
   const [slide, setSlide] = useState(0);
   const startEntry = slide < starts.length ? starts[slide] : null;
   const startItem = useQuery({
-    queryKey: ['file', workId, startEntry?.path],
+    queryKey: ['item', workId, startEntry?.path],
     queryFn: () => get(`/api/works/${workId}/file?path=${encodeURIComponent(startEntry!.path)}`),
     enabled: !!startEntry,
   });
@@ -79,7 +79,7 @@ export default function TestScreen({ workId, active, openItem }: { workId: strin
   // Before the first message the start situation is the bot's first turn; it follows the slide.
   const shown: Turn[] = started ? turns : startText ? [{ role: 'assistant', text: startText, start: true }] : [];
   const openingReady = started || (tree.isSuccess && (!startEntry || startItem.isSuccess));
-  const canPreview = active && !busy && !!input.trim() && openingReady;
+  const canSend = active && !busy && !!input.trim() && openingReady;
   const chatPersona = persona ? { name: persona.name, description: persona.description } : null;
 
   // The test screen remains mounted under the editor. Clear the preview before painting new input or returning to it.
@@ -94,7 +94,7 @@ export default function TestScreen({ workId, active, openItem }: { workId: strin
   }
 
   async function previewInput() {
-    if (!canPreview || preview?.status === 'loading') return;
+    if (!canSend || preview?.status === 'loading') return;
     const revision = ++previewRevision.current;
     setPreview({ status: 'loading' });
     try {
@@ -139,7 +139,7 @@ export default function TestScreen({ workId, active, openItem }: { workId: strin
 
   async function send() {
     const message = input.trim();
-    if (!message || busy) return;
+    if (!canSend) return;
     setInput('');
     setBusy(true);
     try {
@@ -158,7 +158,7 @@ export default function TestScreen({ workId, active, openItem }: { workId: strin
   }
 
   async function replay() {
-    if (busy || !previousInputs.length) return;
+    if (!active || busy || !openingReady || !previousInputs.length) return;
     setBusy(true);
     try {
       const history: Turn[] = startText ? [{ role: 'assistant', text: startText, start: true }] : [];
@@ -231,7 +231,7 @@ export default function TestScreen({ workId, active, openItem }: { workId: strin
         <button onClick={reset} disabled={busy}>
           {t('chat.new')}
         </button>
-        <button onClick={replay} disabled={busy || started || !previousInputs.length} title={t('test.replay_hint')}>
+        <button onClick={replay} disabled={busy || started || !openingReady || !previousInputs.length} title={t('test.replay_hint')}>
           {t('test.replay', { n: previousInputs.length })}
         </button>
         <button onClick={() => setSetsOpen(true)} disabled={busy} title={t('tests.about')}>
@@ -265,6 +265,14 @@ export default function TestScreen({ workId, active, openItem }: { workId: strin
                 {startEntry ? startEntry.name : t('test.no_start')}
                 {started && ` · ${t('test.start_locked')}`}
               </div>
+              {!started && (tree.isError || startItem.isError) && (
+                <div className="row wrap">
+                  <span role="alert" className="error-text">{t('test.opening_load_failed')}</span>
+                  <button type="button" onClick={() => void (tree.isError ? tree.refetch() : startItem.refetch())}>
+                    {t('common.retry')}
+                  </button>
+                </div>
+              )}
             </div>
             <button className="ghost" disabled={started || slide >= starts.length} onClick={() => setSlide(slide + 1)}>
               ›
@@ -326,13 +334,13 @@ export default function TestScreen({ workId, active, openItem }: { workId: strin
                 }
               }}
             />
-            <button type="button" onClick={previewInput} disabled={!canPreview || preview?.status === 'loading'}>
+            <button type="button" onClick={previewInput} disabled={!canSend || preview?.status === 'loading'}>
               {t('test.preview')}
             </button>
             {busy ? (
               <button onClick={owner.stop}>{t('test.stop')}</button>
             ) : (
-              <button className="primary" onClick={send}>
+              <button className="primary" onClick={send} disabled={!canSend}>
                 {t('chat.send')}
               </button>
             )}
