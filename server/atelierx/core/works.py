@@ -392,7 +392,7 @@ class Work:
         path.mkdir(parents=True)
         return {'path': self.rel(path)}
 
-    def move(self, src, dst):
+    def check_move(self, src, dst):
         source, target = self.resolve(src), self.resolve(dst)
         check_name(target.name)
         if not source.exists():
@@ -401,6 +401,10 @@ class Work:
             raise AppError(Msg('server.works.exists', 'Something with this name already exists.'), 409)
         if source.is_dir() and target.resolve().is_relative_to(source.resolve()) and target != source:
             raise AppError(Msg('server.works.move_into_self', 'A folder cannot be moved into itself.'))
+        return source, target
+
+    def move(self, src, dst):
+        source, target = self.check_move(src, dst)
         target.parent.mkdir(parents=True, exist_ok=True)
         source.rename(target)
         return {'path': self.rel(target)}
