@@ -1,11 +1,14 @@
 """Single free-prompt generation uses the existing service worker without external requests."""
 
 import io
+from types import SimpleNamespace
 
 import pytest
 from PIL import Image
 
 from atelierx.image import library
+from atelierx.image.generation import GenerationMixin
+from atelierx.image.preset_models import PresetModels
 from atelierx.image.uuid_migration import resolve
 from test_image import FakeComfy
 
@@ -14,6 +17,45 @@ def _png():
     out = io.BytesIO()
     Image.new('RGB', (32, 24), (60, 120, 180)).save(out, format='PNG')
     return out.getvalue()
+
+
+def test_single_checks_selected_preset_hash_without_replacing_frozen_sources(paths, monkeypatch):
+    generation = GenerationMixin()
+    generation.paths = paths
+    generation.comfy = FakeComfy()
+    generation.comfy.url = 'http://127.0.0.1:8188'
+    generation.services = {'comfyui': SimpleNamespace(id='comfyui')}
+    generation.preset_models = PresetModels(generation)
+    preset = {
+        'name': 'Ink',
+        'service': 'comfyui',
+        'family': 'anima',
+        'settings': {'model': 'fixture.safetensors'},
+        'artist': {'positive': ['current preset tag']},
+        'resources': [{'kind': 'model', 'name': 'fixture.safetensors', 'sha256': 'a' * 64}],
+    }
+    library.save_preset(paths, 'ink', preset)
+    request = {
+        'preset_id': 'ink',
+        'positive': 'scene',
+        'settings': {'model': 'fixture.safetensors', 'seed': 42},
+        'prompt_sources': [],
+    }
+    verified = []
+
+    def check(resource, *_args, **_kwargs):
+        verified.append(resource['sha256'])
+        return len(verified) > 1
+
+    monkeypatch.setattr(generation.preset_models, '_existing', check)
+    monkeypatch.setattr('atelierx.image.generation.validate_settings', lambda settings, _catalog: settings)
+    with pytest.raises(ValueError) as failure:
+        generation._single_job(None, request, reference_entry=None)
+    assert failure.value.args[0].key == 'server.presets.models.not_ready'
+    assert generation._single_job(None, request, reference_entry=None)['snapshot']['positive'] == 'scene'
+    assert verified == ['a' * 64, 'a' * 64]
+    assert generation._single_job(None, {**request, 'preset_id': 'deleted'}, reference_entry=None)
+    assert len(verified) == 2
 
 
 def _setup(client, standalone=False):
