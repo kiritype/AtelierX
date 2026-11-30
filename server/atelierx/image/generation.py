@@ -113,13 +113,15 @@ class GenerationMixin:
         }
         return settings, options, preset
 
-    def _preset(self, body, service):
+    def _preset(self, body, service, *, frozen=False):
         if not body.get('preset_id'):
             return None
         from .uuid_migration import resolve
 
         requested = resolve(self.paths, 'presets', body['preset_id'])
         preset = next((p for p in library.presets(self.paths) if p['id'] == requested), None)
+        if frozen and (preset is None or preset['service'] != service):
+            return None
         if preset is None:
             raise ValueError(Msg('server.image.queue.no_preset', 'Style preset not found.'))
         if preset['service'] != service:
@@ -431,9 +433,8 @@ class GenerationMixin:
         service = self._service(body)
         # A frozen source request already carries the chosen settings and prompt material.
         # Resolving preset_id here would silently replace a restored/deleted style.
-        raw_settings, options, preset = self._settings(
-            {**body, 'preset_id': ''} if sources is not None or layout is not None else body
-        )
+        frozen = sources is not None or layout is not None
+        raw_settings, options, preset = self._settings({**body, 'preset_id': ''} if frozen else body)
         moss_ref = reference_entry is not None and reference.is_moss(reference_entry)
         anima_ref = anima_reference.is_entry(reference_entry)
         if moss_ref:
@@ -486,7 +487,8 @@ class GenerationMixin:
             catalog = self.catalog() if reference_entry is not None else self.comfy.catalog()
             if not catalog['connected']:
                 raise ValueError(catalog['error'])
-            self.preset_models.validate(preset, raw_settings, catalog)
+            model_preset = self._preset(body, service.id, frozen=True) if frozen else preset
+            self.preset_models.validate(model_preset, raw_settings, catalog)
             if moss_ref:
                 readiness = moss_reference.status(self.comfy, catalog)
                 moss_reference.require_ready(readiness)
