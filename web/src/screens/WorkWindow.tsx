@@ -22,12 +22,13 @@ import RunLlmSelector, { type LlmOverride } from '../components/RunLlmSelector';
 import { bulkCloseKeys, nextActiveKey, openQueueKey } from './tabActions';
 import { useServerEvents } from '../events';
 import { t, tm } from '../i18n';
-import { snapshotTime, tabKey, type ImageView, type Job, type Tab, type WorkInfo } from '../types';
+import { snapshotTime, tabKey, type ImageView, type Job, type Tab, type TreeEntry, type WorkInfo } from '../types';
 import { unfinished } from '../lib/lifecycle';
 import { saveWorkUiState } from '../lib/uiState';
 import { TabScope } from '../components/Unsaved';
 import { UnsavedRegistry } from '../lib/unsaved';
 import { imageNavigation } from '../lib/imageNavigation';
+import type { DeployCodeTarget } from '../imageTypes';
 
 // Screens read the first time they open (#83).
 const AppSettings = lazy(() => import('../components/AppSettings'));
@@ -53,9 +54,11 @@ const LAUNCHERS: { tab: 'relations' | 'glossary'; icon: IconName }[] = [
   { tab: 'glossary', icon: 'glossary' },
 ];
 
-export default function WorkWindow({ workId, help, active: windowActive = true, onOpenTools, onLeave, onLock }: {
+export default function WorkWindow({ workId, help, initialDeployCode, onOpenWork, active: windowActive = true, onOpenTools, onLeave, onLock }: {
   workId: string;
   help: HelpNavigation;
+  initialDeployCode?: DeployCodeTarget;
+  onOpenWork?: (workId: string, target: DeployCodeTarget) => Promise<void>;
   active?: boolean;
   onOpenTools?: () => void;
   onLeave: () => void;
@@ -76,6 +79,9 @@ export default function WorkWindow({ workId, help, active: windowActive = true, 
   useSyncExternalStore(unsaved.subscribe, unsaved.snapshot);
   const [tabMenu, setTabMenu] = useState<{ key: string; x: number; y: number } | null>(null);
   const [active, setActive] = useState<string | null>(null);
+  const [outfitRequest, setOutfitRequest] = useState<{ path: string; id: string }>();
+  const [expressionRequest, setExpressionRequest] = useState<{ id: string }>();
+  const initialCodeOpened = useRef(false);
   const [panel, setPanel] = useState<PanelKey | null>('files');
   const [imageFocus, setImageFocus] = useState(false);
   const [sidebarCollapsed, setSidebarCollapsed] = useState(false);
@@ -327,6 +333,37 @@ export default function WorkWindow({ workId, help, active: windowActive = true, 
     await post('/api/auth/lock');
     onLock();
   });
+
+  const openCodeHere = useCallback(async (target: DeployCodeTarget) => {
+    if (target.kind === 'expression') {
+      setExpressionRequest({ id: target.expressionId });
+      open({ type: 'image', view: 'library' });
+      return;
+    }
+    try {
+      const tree = await qc.fetchQuery<TreeEntry[]>({ queryKey: ['tree', workId], queryFn: () => get(`/api/works/${workId}/tree`) });
+      const path = findCharacterPath(tree, target.characterId);
+      if (!path) {
+        toast({ text: t('deploy.character_not_found', { id: target.characterId }), tone: 'error' });
+        return;
+      }
+      setOutfitRequest({ path, id: target.outfitId });
+      open({ type: 'item', path });
+    } catch (error) {
+      toast({ text: error instanceof ApiError ? tm(error.msg) : String(error), tone: 'error' });
+    }
+  }, [open, qc, toast, workId]);
+
+  useEffect(() => {
+    if (!restored || !initialDeployCode || initialCodeOpened.current) return;
+    initialCodeOpened.current = true;
+    void openCodeHere(initialDeployCode);
+  }, [restored, initialDeployCode, openCodeHere]);
+
+  function editDeployCode(targetWork: string, target: DeployCodeTarget) {
+    if (targetWork === workId) void openCodeHere(target);
+    else if (onOpenWork) guarded(() => onOpenWork(targetWork, target))();
+  }
 
   const current = tabs.find((tab) => tabKey(tab) === active) ?? null;
   const generatingImage = current?.type === 'image' && (current.view === 'single' || current.view === 'reference' || current.view === 'generate');
@@ -599,6 +636,8 @@ export default function WorkWindow({ workId, help, active: windowActive = true, 
                       <ItemEditor
                         workId={workId}
                         path={tab.path}
+                        outfitRequest={outfitRequest?.path === tab.path ? outfitRequest : undefined}
+                        editDeployCode={editDeployCode}
                         info={info.data!}
                         onStatus={(s) => setStatus((all) => ({ ...all, [key]: s }))}
                         onReview={(draft) => open({ type: 'review', draft })}
@@ -620,6 +659,8 @@ export default function WorkWindow({ workId, help, active: windowActive = true, 
                         toggleFocus={() => setImageFocus(value => !value)}
                         workId={workId}
                         view={tab.view}
+                        editDeployCode={editDeployCode}
+                        expressionRequest={tab.view === 'library' && !tab.characterId ? expressionRequest : undefined}
                         characterId={tab.characterId}
                         outfitId={tab.outfitId}
                         openView={(view) => open({ type: 'image', view, characterId: tab.characterId, outfitId: tab.outfitId })}
@@ -716,6 +757,17 @@ export default function WorkWindow({ workId, help, active: windowActive = true, 
       )}
     </div>
   );
+}
+
+function findCharacterPath(entries: TreeEntry[], id: string): string | undefined {
+  for (const entry of entries) {
+    if (entry.kind === 'character' && entry.id === id) return entry.path;
+    if (entry.children) {
+      const match = findCharacterPath(entry.children, id);
+      if (match) return match;
+    }
+  }
+  return undefined;
 }
 
 function formatAmount(n: number, unit: EditorStatus['unit'], estimated: boolean) {

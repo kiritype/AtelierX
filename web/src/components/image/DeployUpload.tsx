@@ -6,7 +6,7 @@ import { useToast } from '../Toasts';
 import { useReferenceNames } from './useReferenceNames';
 
 type Scope = { work?: string; character?: string; outfit?: string };
-import type { DeployTarget as Target, DeployRow as Row, DeployPlan as Plan, DeployRun as Run, DeployHistory as History } from '../../imageTypes';
+import type { DeployTarget as Target, DeployRow as Row, DeployPlan as Plan, DeployRun as Run, DeployHistory as History, DeployCodeTarget } from '../../imageTypes';
 
 const STATUSES: Row['status'][] = ['new', 'existing', 'unchanged', 'no_code', 'clash'];
 const CHIP: Record<Row['status'], string> = { new: 'ok', existing: 'accent', unchanged: '', no_code: 'warn', clash: 'warn' };
@@ -21,7 +21,10 @@ function saveText(name: string, text: string) {
 }
 
 // Gallery → Upload to a deployment target (decision 0023): preview the paths and states, upload, then the URLs.
-export function DeployUpload({ scope, close, fail }: { scope: Scope; close: () => void; fail: (err: unknown) => void }) {
+export function DeployUpload({ scope, close, fail, editCode }: {
+  scope: Scope; close: () => void; fail: (err: unknown) => void;
+  editCode?: (workId: string, target: DeployCodeTarget) => void;
+}) {
   const qc = useQueryClient();
   const toast = useToast();
   const work = scope.work;
@@ -46,6 +49,7 @@ export function DeployUpload({ scope, close, fail }: { scope: Scope; close: () =
   const [stage, setStage] = useState<'settings' | 'preview' | 'progress' | 'result'>('settings');
   const [planBody, setPlanBody] = useState<ReturnType<typeof body> | null>(null);
   const [showPreview, setShowPreview] = useState(false);
+  const [problemsOnly, setProblemsOnly] = useState(false);
   const request = useRef(0);
 
   // The work's saved choice first, else the first target with keys.
@@ -111,6 +115,14 @@ export function DeployUpload({ scope, close, fail }: { scope: Scope; close: () =
     request.current += 1;
     setBusy(false);
     setStage('settings');
+  }
+
+  function openCode(workId: string, target: DeployCodeTarget) {
+    // Ignore a preview response started before the user chose to edit a deployment code.
+    request.current += 1;
+    setPlanBody(null);
+    setBusy(false);
+    editCode?.(workId, target);
   }
 
   async function preview() {
@@ -261,6 +273,12 @@ export function DeployUpload({ scope, close, fail }: { scope: Scope; close: () =
             )}
             {(plan.counts.no_code ?? 0) > 0 && <span className="warn-text small">{t('deploy.no_code_hint')}</span>}
             {(plan.counts.clash ?? 0) > 0 && <span className="warn-text small">{t('deploy.clash_hint')}</span>}
+            <label className="row small">
+              <input type="checkbox" checked={problemsOnly} onChange={(event) => setProblemsOnly(event.target.checked)} />
+              {t('deploy.problems_only')}
+            </label>
+            {problemsOnly && !plan.rows.some((row) => row.status === 'no_code' || row.status === 'clash') &&
+              <p role="status" className="faint small">{t('deploy.no_problems')}</p>}
             <div className="deploy-preview-list">
               <table className="plain deploy-rows">
                 <thead>
@@ -272,13 +290,25 @@ export function DeployUpload({ scope, close, fail }: { scope: Scope; close: () =
                   </tr>
                 </thead>
                 <tbody>
-                  {plan.rows.map((row) => (
+                  {plan.rows.filter((row) => !problemsOnly || row.status === 'no_code' || row.status === 'clash').map((row) => (
                     <tr key={row.source}>
                       <td>{row.thumbnail_url && <img className="image-thumbnail" src={row.thumbnail_url} alt="" style={{ width: 40, borderRadius: 4 }} />}</td>
                       <td className="small">
                         <span title={`${work} · ${row.character_id} · ${row.outfit_id}`}>{names.workName(work ?? '')} · {names.characterName(work ?? '', row.character_id)} · {names.outfitName(work ?? '', row.character_id, row.outfit_id)}</span>
                         {row.outfit_code ? <span className="faint mono"> ({row.outfit_code})</span> : <span className="warn-text"> ({t('deploy.no_code_short')})</span>} · {row.expression_name || row.expression_id}
                         {row.expression_code ? <span className="faint mono"> ({row.expression_code})</span> : <span className="warn-text"> ({t('deploy.no_code_short')})</span>}
+                        {editCode && work && stage === 'preview' && (row.status === 'no_code' || row.status === 'clash') && (
+                          <div className="row wrap">
+                            {(!row.outfit_code || row.status === 'clash') && row.character_id && row.outfit_id && <button type="button" className="ghost small" disabled={locked}
+                              onClick={() => openCode(work, { kind: 'outfit', characterId: row.character_id, outfitId: row.outfit_id })}>
+                              {t('deploy.edit_outfit_code')}
+                            </button>}
+                            {(!row.expression_code || row.status === 'clash') && row.expression_id && <button type="button" className="ghost small" disabled={locked}
+                              onClick={() => openCode(work, { kind: 'expression', expressionId: row.expression_id })}>
+                              {t('deploy.edit_expression_code')}
+                            </button>}
+                          </div>
+                        )}
                       </td>
                       <td>
                         <input

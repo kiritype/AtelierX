@@ -192,6 +192,9 @@ export type DeployRow = {
   status: 'new' | 'existing' | 'unchanged' | 'no_code' | 'clash';
   url?: string;
 };
+export type DeployCodeTarget =
+  | { kind: 'outfit'; characterId: string; outfitId: string }
+  | { kind: 'expression'; expressionId: string };
 export type DeployPlan = { target: string; target_name: string; public_url: string; path_format: string; rows: DeployRow[]; counts: Record<string, number>; missing: string[] };
 export type DeployResult = { source: string; path: string; url: string; ok: boolean; overwrote: boolean; status: string; error?: ServerMsg | string; log_error?: ServerMsg | string };
 export type DeployRun = { id: string; status: string; total: number; done: number; results: DeployResult[]; current: { source: string; path: string; status: string } | null };

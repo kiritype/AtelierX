@@ -193,3 +193,24 @@ it('requires explicit discard approval before reopening the latest version', asy
   await click(t('common.save'));
   expect(put).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({ revision: 'new' }));
 });
+
+
+it('selects a requested expression without discarding an unsaved edit automatically', async () => {
+  const target = { ...initial, id: 'two', name: 'Target' };
+  await act(async () => qc.setQueryData(key, { one: initial, two: target }));
+  await advance();
+  await edit('My local change');
+  const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValueOnce(true);
+  vi.stubGlobal('confirm', confirm);
+  const openExpression = async () => {
+    await act(async () => root.render(<QueryClientProvider client={qc}>
+      <TabScope registry={registry} tab="library"><ImageLibrary workId="work" expressionRequest={{ id: 'two' }} /></TabScope>
+    </QueryClientProvider>));
+    await advance();
+  };
+  await openExpression();
+  expect(name().value).toBe('My local change');
+  await openExpression();
+  expect(name().value).toBe('Target');
+  expect(confirm).toHaveBeenCalledTimes(2);
+});

@@ -39,11 +39,25 @@ type Item = {
 };
 type Rules = { slots: { id: string; name: string }[]; ratings: { id: string; name: string }[]; targets: Target[] };
 // Image menu → Prompt library: global items and this work's own (a work item with the same id overrides).
-export default function ImageLibrary({ workId }: { workId: string }) {
+export default function ImageLibrary({ workId, expressionRequest }: { workId: string; expressionRequest?: { id: string } }) {
   const [kind, setKind] = useState<Kind>('expressions');
   const [service, setService] = useState<ServiceFilter>('');
   // Whether the open editor has unsaved changes: switching the kind would drop them (#167).
   const [dirty, setDirty] = useState(false);
+  const [requestedExpression, setRequestedExpression] = useState<{ id: string }>();
+  const handled = useRef<{ id: string } | null>(null);
+  useEffect(() => {
+    if (!expressionRequest || handled.current === expressionRequest) return;
+    handled.current = expressionRequest;
+    if (kind !== 'expressions' && dirty && !confirm(t('lib.discard_confirm'))) return;
+    if (kind !== 'expressions') {
+      setDirty(false);
+      setKind('expressions');
+    }
+    setService('');
+    setRequestedExpression(expressionRequest);
+  }, [expressionRequest, kind, dirty]);
+
   function chooseKind(next: Kind) {
     if (next === kind || (dirty && !confirm(t('lib.discard_confirm')))) return;
     setDirty(false);
@@ -61,7 +75,7 @@ export default function ImageLibrary({ workId }: { workId: string }) {
       {kind === 'targets' ? (
         <Targets onDirty={setDirty} />
       ) : (
-        <Items key={kind} workId={workId} kind={kind} onDirty={setDirty} service={service} onServiceChange={setService} />
+        <Items key={kind} workId={workId} request={kind === 'expressions' ? requestedExpression : undefined} onRequestDone={() => setRequestedExpression(undefined)} kind={kind} onDirty={setDirty} service={service} onServiceChange={setService} />
       )}
     </div>
   );
@@ -72,8 +86,10 @@ function useFail() {
   return (err: unknown) => toast({ text: err instanceof ApiError ? tm(err.msg) : String(err), tone: 'error' });
 }
 
-function Items({ workId, kind, onDirty, service, onServiceChange }: {
+function Items({ workId, kind, onDirty, service, onServiceChange, request, onRequestDone }: {
   workId: string;
+  request?: { id: string };
+  onRequestDone: () => void;
   kind: Exclude<Kind, 'targets'>;
   onDirty: (dirty: boolean) => void;
   service: ServiceFilter;
@@ -138,6 +154,19 @@ function Items({ workId, kind, onDirty, service, onServiceChange }: {
     setConflict(null);
     setDraft(item ? { ...item, scope: item.scope ?? 'global' } : null);
   }
+
+  const lastRequest = useRef<{ id: string } | null>(null);
+  useEffect(() => {
+    if (!request || lastRequest.current === request || !items.data) return;
+    lastRequest.current = request;
+    onRequestDone();
+    if (!items.data[request.id]) {
+      toast({ text: t('deploy.expression_not_found', { id: request.id }), tone: 'error' });
+      return;
+    }
+    setFilter('');
+    pick(request.id);
+  }, [request, items.data]);
 
   async function save() {
     if (!draft || (draft.moss_layout && mossInvalid)) return;

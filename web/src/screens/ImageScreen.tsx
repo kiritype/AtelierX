@@ -13,6 +13,7 @@ import ImageInfoViewer from '../components/image/ImageInfoViewer';
 import PresetExplorer from '../components/image/PresetExplorer';
 import ModelsScreen from '../components/image/ModelsScreen';
 import { t } from '../i18n';
+import type { DeployCodeTarget } from '../imageTypes';
 import type { ImageView } from '../types';
 import { imageFlow } from '../lib/imageNavigation';
 import { clearReferenceGalleryRequest, sendReferenceHandoff } from '../lib/referenceHandoff';
@@ -22,6 +23,8 @@ export default function ImageScreen({
   active = true,
   focused = false,
   toggleFocus,
+  editDeployCode,
+  expressionRequest,
   workId,
   view,
   openView,
@@ -34,6 +37,8 @@ export default function ImageScreen({
   active?: boolean;
   focused?: boolean;
   toggleFocus?: () => void;
+  editDeployCode?: (workId: string, target: DeployCodeTarget) => void;
+  expressionRequest?: { id: string };
   workId: string;
   view: ImageView;
   openView: (view: ImageView) => void;
@@ -59,13 +64,13 @@ export default function ImageScreen({
   const content = () => {
   if (view === 'single') return <ImageSingle workId={workId} openView={openView} openSettings={openSettings} active={active} />;
   if (view === 'reference') return <ImageReference workId={workId} openView={openView} openSettings={openSettings} active={active} />;
-  if (view === 'library') return <ImageLibrary workId={workId} />;
+  if (view === 'library') return <ImageLibrary workId={workId} expressionRequest={expressionRequest} />;
   if (view === 'models') return <ModelsScreen openSettings={openSettings} />;
   if (view === 'presets') return <PresetExplorer workId={workId} openGenerate={() => openView('generate')} openSingle={() => openView('single')} />;
   if (view === 'board') return <ImageBoard workId={workId} openGenerate={() => openImage('generate')} openGallery={(c, o) => openImage('gallery', c, o)} />;
   if (view === 'generate') return <ImageGenerate workId={workId} characterId={characterId} outfitId={outfitId} openQueue={() => openView('queue')} openItem={openItem} openSettings={openSettings} />;
   if (view === 'queue') return <ImageQueue />;
-  if (view === 'gallery') return <ImageGallery workId={workId} characterId={characterId} outfitId={outfitId} openLab={() => openView('lab')} openTools={() => openView('tools')} openReference={path => {
+  if (view === 'gallery') return <ImageGallery workId={workId} editDeployCode={editDeployCode} characterId={characterId} outfitId={outfitId} openLab={() => openView('lab')} openTools={() => openView('tools')} openReference={path => {
     sendReferenceHandoff(workId, path);
     openImage('reference');
   }} />;
