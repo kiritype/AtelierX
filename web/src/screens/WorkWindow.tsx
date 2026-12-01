@@ -629,7 +629,7 @@ export default function WorkWindow({ workId, help, initialDeployCode, onOpenWork
                   key={key}
                   style={{ display: key === active ? 'contents' : 'none' }}
                 >
-                  <TabScope registry={unsaved} tab={key}>
+                  <TabScope registry={unsaved} tab={key} label={tabTitle(tab)}>
                   <ErrorBoundary label={tabTitle(tab)}>
                   <Suspense fallback={<Loading />}>
                     {tab.type === 'item' && (

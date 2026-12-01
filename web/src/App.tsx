@@ -2,6 +2,7 @@ import type { DeployCodeTarget } from './imageTypes';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { ApiError, get, patch, post, setConsentHandler, setUnauthorizedHandler } from './api';
+import { UpdateDraftProvider } from './components/Unsaved';
 import { useHelp, useStartupUpdateCheck, useUpdateResult } from './components/Help';
 import { Toasts, ToastProvider, useToast } from './components/Toasts';
 import TooltipLayer from './components/TooltipLayer';
@@ -71,7 +72,9 @@ export default function App() {
     <AppThemeProvider preference={(status.unlocked ? settings.data?.theme : undefined) ?? status.theme ?? 'system'}>
       <ToastProvider>
         {!status.initialized ? <FirstRun onDone={refresh} /> : !status.unlocked ? <Lock wait={status.wait} onDone={refresh} /> :
-          <UnlockedWorkspace onLock={refresh} checkForUpdates={!!settings.data?.update_check_on_start} />}
+          <UpdateDraftProvider>
+            <UnlockedWorkspace onLock={refresh} checkForUpdates={!!settings.data?.update_check_on_start} />
+          </UpdateDraftProvider>}
         {suggestPassword && <PasswordSuggest onClose={() => setSuggestPassword(false)} />}
         <Toasts />
         <TooltipLayer />

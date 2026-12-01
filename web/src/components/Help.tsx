@@ -1,5 +1,6 @@
+import { useUpdateDrafts, type UpdateDraft } from './Unsaved';
 import { useQuery } from '@tanstack/react-query';
-import { useCallback, useEffect, useId, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { ApiError, get, post } from '../api';
 import { t, tm } from '../i18n';
 import {
@@ -163,11 +164,28 @@ function ShortcutsDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
+type UpdateBridge = { update_restart_token?: () => Promise<string> };
+
+function desktopRestart() {
+  return (window as Window & { pywebview?: { api?: UpdateBridge } }).pywebview?.api?.update_restart_token;
+}
+
 function UpdateDialog({ onClose }: { onClose: () => void }) {
   const toast = useToast();
   const backupNote = useId();
   const [backup, setBackup] = useState(false);
   const [starting, setStarting] = useState(false);
+  const readDrafts = useUpdateDrafts();
+  const [drafts, setDrafts] = useState<UpdateDraft[] | null>(null);
+  const [restarting, setRestarting] = useState(false);
+  const restartInFlight = useRef(false);
+  const [canRestartHere, setCanRestartHere] = useState(() => !!desktopRestart());
+  useEffect(() => {
+    const syncBridge = () => setCanRestartHere(!!desktopRestart());
+    window.addEventListener('pywebviewready', syncBridge);
+    syncBridge();
+    return () => window.removeEventListener('pywebviewready', syncBridge);
+  }, []);
   const check = useQuery<Update>({ queryKey: ['update-check'], queryFn: () => get('/api/update-check'), retry: false, staleTime: 0, gcTime: 0 });
   const update = useQuery<UpdateState>({
     queryKey: ['update-status'],
@@ -188,20 +206,78 @@ function UpdateDialog({ onClose }: { onClose: () => void }) {
       setStarting(false);
     }
   }
-  async function restart() {
-    if (!confirm(t('update.restart_confirm'))) return;
+  async function apply(saveDrafts: boolean) {
+    const authorization = desktopRestart();
+    if (restartInFlight.current || !authorization) return;
+    const current = readDrafts();
+    if (current.length && !saveDrafts) {
+      setDrafts(current);
+      return;
+    }
+    if (current.some((draft) => !draft.save)) {
+      setDrafts(current);
+      return;
+    }
+    restartInFlight.current = true;
+    setRestarting(true);
+    let applied = false;
     try {
-      await post('/api/update/apply');
-      update.refetch();
+      for (const draft of current) {
+        let saved = false;
+        try {
+          saved = !!draft.save && await draft.save();
+        } catch {
+          // An editor may reject its save. Leave the update ready so it can be tried again.
+        }
+        if (!saved) {
+          setDrafts(readDrafts());
+          toast({ text: t('leave.save_failed', { name: draft.name }), tone: 'error' });
+          return;
+        }
+      }
+      const token = await authorization();
+      for (let attempt = 0; ; attempt++) {
+        try {
+          await post('/api/update/apply', { desktop_token: token });
+          break;
+        } catch (error) {
+          // A save can trigger background reads before the server is ready to restart.
+          if (!saveDrafts || attempt >= 4 || !(error instanceof ApiError) || error.status !== 409 ||
+            error.msg.key !== 'server.update.active_requests') throw error;
+          await new Promise((resolve) => setTimeout(resolve, 250));
+        }
+      }
+      applied = true;
+      setDrafts(null);
+      void update.refetch();
     } catch (err) {
+      if (saveDrafts) {
+        const remaining = readDrafts();
+        setDrafts(remaining.length ? remaining : null);
+      }
       fail(err);
+    } finally {
+      if (!applied) {
+        restartInFlight.current = false;
+        setRestarting(false);
+      }
+    }
+  }
+
+  function restart() {
+    if (!desktopRestart()) return;
+    const current = readDrafts();
+    if (current.length) {
+      setDrafts(current);
+    } else if (confirm(t('update.restart_confirm'))) {
+      void apply(false);
     }
   }
   const canUpdate = !!check.data?.newer && !!u?.packaged;
   const canStart = canUpdate && (u?.state === 'idle' || u?.state === 'failed');
   const actions = !check.data?.newer ? undefined : canUpdate ? (
     u?.state === 'ready' ? (
-      <button className="primary" onClick={restart}>{t('update.restart')}</button>
+      canRestartHere ? <button className="primary" disabled={restarting} onClick={restart}>{t('update.restart')}</button> : undefined
     ) : (
       <button className="primary" disabled={!canStart || starting} onClick={start}>
         {t('update.start')}
@@ -210,9 +286,24 @@ function UpdateDialog({ onClose }: { onClose: () => void }) {
   ) : (
     <button className="primary" onClick={() => open(check.data!.url)}>{t('help.open_release')}</button>
   );
+  if (drafts) return (
+    <Dialog title={t('update.unsaved_title')} onClose={() => { if (!restarting) setDrafts(null); }} actions={
+      <button className="primary" disabled={restarting || drafts.some((draft) => !draft.save)} onClick={() => void apply(true)}>
+        {t('update.save_and_restart')}
+      </button>
+    }>
+      <p>{t('update.unsaved_body')}</p>
+      <ul>
+        {drafts.map((draft, index) => <li key={index}>
+          {draft.name}{!draft.save && <span className="faint"> — {t('leave.save_there')}</span>}
+        </li>)}
+      </ul>
+    </Dialog>
+  );
   return (
-    <Dialog title={t('help.check_update')} onClose={onClose} closeLabel={t('common.close')} actions={actions}>
+    <Dialog title={t('help.check_update')} onClose={() => { if (!restarting) onClose(); }} closeLabel={t('common.close')} actions={actions}>
       {check.isLoading && <p className="faint">{t('help.checking')}</p>}
+      {u?.state === 'ready' && !canRestartHere && <p>{t('server.update.desktop_required')}</p>}
       {check.error && <p className="error-text">{check.error instanceof ApiError ? tm(check.error.msg) : String(check.error)}</p>}
       {u?.cleanup && u.cleanup.state !== 'done' && <p className="faint small">{t(`update.cleanup.${u.cleanup.state}`)}</p>}
       {check.data && (

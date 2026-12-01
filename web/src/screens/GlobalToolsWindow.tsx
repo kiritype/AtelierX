@@ -75,11 +75,11 @@ export default function GlobalToolsWindow({ workId, onClose, onLock, backLabel, 
           ))}
         </nav>
         <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
-          {!workId && visited.includes('single') && <div hidden={view !== 'single'} inert={view !== 'single'} style={{ display: view === 'single' ? 'contents' : 'none' }}><TabScope registry={unsaved} tab="single"><Suspense fallback={<Loading />}><ImageSingle active={view === 'single'} openSettings={openSettings} openView={target => {
+          {!workId && visited.includes('single') && <div hidden={view !== 'single'} inert={view !== 'single'} style={{ display: view === 'single' ? 'contents' : 'none' }}><TabScope registry={unsaved} tab="single" label={t('image_menu.single')}><Suspense fallback={<Loading />}><ImageSingle active={view === 'single'} openSettings={openSettings} openView={target => {
             if (target === 'queue' || target === 'presets') openView(target);
           }} /></Suspense></TabScope></div>}
           {!workId && visited.includes('reference') && <div hidden={view !== 'reference'} inert={view !== 'reference'} style={{ display: view === 'reference' ? 'contents' : 'none' }}>
-            <TabScope registry={unsaved} tab="reference">
+            <TabScope registry={unsaved} tab="reference" label={t('image_menu.reference')}>
               <Suspense fallback={<Loading />}>
                 <ImageReference active={view === 'reference'} openSettings={openSettings} openView={target => {
                   if (target === 'queue') openView(target);
@@ -88,7 +88,7 @@ export default function GlobalToolsWindow({ workId, onClose, onLock, backLabel, 
             </TabScope>
           </div>}
           {visited.includes('explorer') && <div hidden={view !== 'explorer'} inert={view !== 'explorer'} style={{ display: view === 'explorer' ? 'contents' : 'none' }}>
-            <TabScope registry={unsaved} tab="explorer">
+            <TabScope registry={unsaved} tab="explorer" label={t('image_menu.explorer')}>
               <Suspense fallback={<Loading />}>
                 <StyleExplorer workId={workId} active={view === 'explorer'} openView={(target) => {
                   if (target === 'queue' || target === 'presets') openView(target);
@@ -97,8 +97,8 @@ export default function GlobalToolsWindow({ workId, onClose, onLock, backLabel, 
             </TabScope>
           </div>}
           {view === 'queue' && <Suspense fallback={<Loading />}><ImageQueue /></Suspense>}
-          {visited.includes('presets') && <div hidden={view !== 'presets'} inert={view !== 'presets'} style={{ display: view === 'presets' ? 'contents' : 'none' }}><TabScope registry={unsaved} tab="presets"><Suspense fallback={<Loading />}><PresetExplorer workId={workId} canOpenGenerate={() => canLeave('presets')} openGenerate={openGenerate} openSingle={() => openGenerate('single')} /></Suspense></TabScope></div>}
-          {visited.includes('settings') && <div hidden={view !== 'settings'} inert={view !== 'settings'} style={{ display: view === 'settings' ? 'contents' : 'none' }}><TabScope registry={unsaved} tab="settings"><Suspense fallback={<Loading />}><AppSettings request={settingsRequest} /></Suspense></TabScope></div>}
+          {visited.includes('presets') && <div hidden={view !== 'presets'} inert={view !== 'presets'} style={{ display: view === 'presets' ? 'contents' : 'none' }}><TabScope registry={unsaved} tab="presets" label={t('image_menu.presets')}><Suspense fallback={<Loading />}><PresetExplorer workId={workId} canOpenGenerate={() => canLeave('presets')} openGenerate={openGenerate} openSingle={() => openGenerate('single')} /></Suspense></TabScope></div>}
+          {visited.includes('settings') && <div hidden={view !== 'settings'} inert={view !== 'settings'} style={{ display: view === 'settings' ? 'contents' : 'none' }}><TabScope registry={unsaved} tab="settings" label={t('window.settings')}><Suspense fallback={<Loading />}><AppSettings request={settingsRequest} /></Suspense></TabScope></div>}
         </div>
       </div>
     </div>
