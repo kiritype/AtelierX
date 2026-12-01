@@ -10,8 +10,9 @@ import ItemEditor from './ItemEditor';
 import type { MenuItem } from './ui';
 
 vi.mock('../api', async (original) => ({ ...await original<typeof import('../api')>(), get: vi.fn(), post: vi.fn(), put: vi.fn() }));
-vi.mock('./LazyCodeEditor', () => ({ default: ({ value, onChange, menu }: { value: string; onChange: (text: string) => void; menu?: (selection: { text: string }) => MenuItem[] }) =>
+vi.mock('./LazyCodeEditor', () => ({ default: ({ value, onChange, onSave, menu }: { value: string; onSave?: () => void; onChange: (text: string) => void; menu?: (selection: { text: string }) => MenuItem[] }) =>
   <div><pre data-testid="body">{value}</pre><button onClick={() => onChange('New prompt that must survive')}>edit text</button>
+    <button onClick={() => onSave?.()}>save test file</button>
     {menu && <button onClick={() => menu({ text: value })[0]?.items?.[0]?.run?.()}>convert selection</button>}</div> }));
 
 let host: HTMLDivElement;
@@ -112,4 +113,79 @@ it('keeps an image draft across inner tabs and blocks range conversion until the
   await click(t('common.save'));
   await click(t('inner.body')); await click('convert selection');
   expect(post).toHaveBeenCalledWith('/api/works/work/image/characters/C001/convert', { range: { part: 'appearance', text: 'Blue eyes' } });
+});
+
+
+const changedOnDisk = () => new ApiError(409, { key: 'server.works.changed_on_disk', text: 'File changed' });
+
+it('preserves the edited text when closing a comparison and saves reviewed text against the latest hash', async () => {
+  const disk = { ...original, hash: 'other', body: 'Another edit on disk', meta: { ...original.meta, outside: 'keep' } };
+  vi.mocked(get).mockImplementation(async (url) => url.includes('/file?') ? disk : {});
+  vi.mocked(put).mockRejectedValueOnce(changedOnDisk()).mockResolvedValueOnce({ ...disk, hash: 'joined', body: 'Joined text' });
+  await click('edit text');
+  await click('save test file');
+  await click(t('editor.conflict_compare'));
+  expect([...host.querySelectorAll('.dialog textarea')].map((node) => (node as HTMLTextAreaElement).value)).toEqual([disk.body, saved.body]);
+  await click(t('common.cancel'));
+  expect(host.querySelector('[data-testid="body"]')?.textContent).toBe(saved.body);
+  await click(t('editor.conflict_compare'));
+
+  const merged = host.querySelector<HTMLTextAreaElement>('.dialog textarea:not([readonly])')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(merged, 'Joined text');
+    merged.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await click(t('editor.conflict_save'));
+  expect(put).toHaveBeenLastCalledWith(expect.any(String), { body: 'Joined text', base_hash: 'other', meta: {} });
+  expect(host.querySelector('[data-testid="body"]')?.textContent).toBe('Joined text');
+});
+
+it('retains the merge draft and requires a new metadata choice after a second disk change', async () => {
+  const base = { ...original, meta: { ...original.meta, kind: 'lorebook', priority: 2 } };
+  const disk = { ...base, hash: 'disk-1', body: 'Disk text', meta: { ...base.meta, priority: 3, retained: 'yes' } };
+  const newer = { ...disk, hash: 'disk-2', body: 'Newer text', meta: { ...disk.meta, priority: 5 } };
+  await act(async () => qc.setQueryData(key, base));
+  await settle();
+  const priority = host.querySelector<HTMLInputElement>('input[type="number"]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(priority, '4');
+    priority.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  await click('edit text');
+  let read = disk;
+  vi.mocked(get).mockImplementation(async (url) => url.includes('/file?') ? read : {});
+  vi.mocked(put).mockRejectedValueOnce(changedOnDisk()).mockImplementationOnce(async () => {
+    read = newer;
+    throw changedOnDisk();
+  });
+  await click('save test file');
+  await click(t('editor.conflict_compare'));
+  const dialogButton = () => [...host.querySelectorAll<HTMLButtonElement>('.dialog button')]
+    .find(button => button.textContent === t('editor.conflict_save'))!;
+  expect(dialogButton().disabled).toBe(true);
+  await act(async () => host.querySelectorAll<HTMLInputElement>('.dialog input[type="radio"]')[1].click());
+  await click(t('editor.conflict_save'));
+  expect(put).toHaveBeenLastCalledWith(expect.any(String), { body: saved.body, base_hash: 'disk-1', meta: { priority: 4 } });
+  expect(dialogButton().disabled).toBe(true);
+  expect([...host.querySelectorAll('.dialog textarea')].map((node) => (node as HTMLTextAreaElement).value)).toEqual([newer.body, saved.body]);
+});
+
+
+it('keeps the local edit when the disk version cannot be loaded and offers to retry', async () => {
+  const disk = { ...original, hash: 'disk', body: 'Read on retry' };
+  let reads = 0;
+  vi.mocked(get).mockImplementation(async (url) => {
+    if (!url.includes('/file?')) return {};
+    if (++reads === 1) throw new Error('read failed');
+    return disk;
+  });
+  vi.mocked(put).mockRejectedValueOnce(changedOnDisk());
+  await click('edit text');
+  await click('save test file');
+  await click(t('editor.conflict_compare'));
+  expect(host.querySelector('.dialog [role="alert"]')?.textContent).toBe(t('editor.reload_failed'));
+  expect(host.querySelector('[data-testid="body"]')?.textContent).toBe(saved.body);
+  await click(t('common.retry'));
+  expect([...host.querySelectorAll('.dialog textarea')].map((node) => (node as HTMLTextAreaElement).value)).toEqual([disk.body, saved.body]);
+  expect(put).toHaveBeenCalledOnce();
 });

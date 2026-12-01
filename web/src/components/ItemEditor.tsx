@@ -16,6 +16,7 @@ import { useToast } from './Toasts';
 import { ChipsInput, type MenuItem } from './ui';
 import { KindIcon } from './icons';
 import { useUnsaved } from './Unsaved';
+import SaveConflictDialog, { type SaveResolution } from './SaveConflictDialog';
 
 // What the status bar shows of the open item. Unsaved changes go to the register (Unsaved.tsx), not here.
 export type EditorStatus = {
@@ -80,6 +81,9 @@ export default function ItemEditor({
   const [inner, setInner] = useState('body');
   const [error, setError] = useState('');
   const baseHash = useRef<string | null>(null);
+  const baseMeta = useRef<Item['meta']>({});
+  const [hasConflict, setHasConflict] = useState(false);
+  const [comparing, setComparing] = useState(false);
   const saving = useRef(false);
   const [saveCycle, setSaveCycle] = useState(0);
   const latestEdit = useRef({ body, meta });
@@ -97,6 +101,7 @@ export default function ItemEditor({
       setMeta(item.data.meta);
       setBody(item.data.body);
       baseHash.current = item.data.hash;
+      baseMeta.current = item.data.meta;
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [item.data]);
@@ -176,8 +181,8 @@ export default function ItemEditor({
     ];
   };
 
-  const save = useCallback(async () => {
-    if (saving.current) return false;
+  const save = useCallback(async (resolution?: SaveResolution) => {
+    if (saving.current || (hasConflict && !resolution && dirty)) return false;
     if (jsxSaver.dirty) {
       try {
         if (!(await jsxSaver.flush()).clean) return false;
@@ -189,19 +194,25 @@ export default function ItemEditor({
     if (!dirty) return true;
     saving.current = true;
     try {
-      const metaChanges: Record<string, any> = { ...meta };
-      if (!metaChanges.id && kind !== 'note' && suggest.data?.id) metaChanges.id = suggest.data.id;
+      const metaChanges = resolution?.metaChanges ?? { ...meta };
+      if (!resolution && !metaChanges.id && kind !== 'note' && suggest.data?.id) metaChanges.id = suggest.data.id;
       const saved = await put<Item>(`/api/works/${workId}/file?path=${q(path)}`, {
         meta: metaChanges,
-        body,
-        base_hash: baseHash.current,
+        body: resolution?.body ?? body,
+        base_hash: resolution?.hash ?? baseHash.current,
       });
       // A read started before/during this write may still contain the old (even empty) body.
       // Cancel it before marking the editor clean and publishing the saved version.
       await qc.cancelQueries({ queryKey: ['item', workId, path], exact: true });
       baseHash.current = saved.hash;
+      baseMeta.current = saved.meta;
       const unchanged = latestEdit.current.body === body && latestEdit.current.meta === meta;
-      if (unchanged) setMeta(saved.meta);
+      if (unchanged) {
+        setMeta(saved.meta);
+        if (resolution) setBody(saved.body);
+      }
+      setHasConflict(false);
+      setComparing(false);
       setDirty(!unchanged);
       if (!unchanged) setSaveCycle((cycle) => cycle + 1);
       setError('');
@@ -212,20 +223,24 @@ export default function ItemEditor({
       return unchanged;
     } catch (err) {
       setError(err instanceof ApiError ? tm(err.msg) : String(err));
+      if (err instanceof ApiError && err.status === 409 && err.msg.key === 'server.works.changed_on_disk') {
+        setHasConflict(true);
+        if (resolution) void qc.invalidateQueries({ queryKey: ['save-conflict', workId, path] });
+      }
       return false;
     } finally {
       saving.current = false;
     }
-  }, [dirty, meta, body, kind, suggest.data, workId, path, qc, jsxSaver]);
+  }, [dirty, meta, body, kind, suggest.data, workId, path, qc, jsxSaver, hasConflict]);
 
   saveRef.current = save;
 
   // Autosave after the user pauses typing (02-editor: 편집과 저장).
   useEffect(() => {
-    if (!dirty || !settings.data?.autosave?.enabled) return;
+    if (!dirty || hasConflict || !settings.data?.autosave?.enabled) return;
     const timer = setTimeout(save, settings.data.autosave.delay_ms ?? 1000);
     return () => clearTimeout(timer);
-  }, [dirty, body, meta, save, settings.data, saveCycle]);
+  }, [dirty, body, meta, save, settings.data, saveCycle, hasConflict]);
 
   // Reload puts the file as it is on disk into the editor (text, form and base hash) before the unsaved mark goes:
   // the query may already hold that answer, in which case the effect above would not run again.
@@ -239,6 +254,9 @@ export default function ItemEditor({
     setMeta(result.data.meta);
     setBody(result.data.body);
     baseHash.current = result.data.hash;
+    baseMeta.current = result.data.meta;
+    setHasConflict(false);
+    setComparing(false);
     setError('');
     setDirty(false);
   }
@@ -268,6 +286,7 @@ export default function ItemEditor({
       else {
         setMeta(saved.meta);
         baseHash.current = saved.hash;
+        baseMeta.current = saved.meta;
         qc.setQueryData(['item', workId, path], saved);
       }
       setInner('body');
@@ -276,7 +295,7 @@ export default function ItemEditor({
     }
   }
 
-  if (item.isError) return <div className="empty">{t('editor.missing')}</div>;
+  if (item.isError && !item.data) return <div className="empty">{t('editor.missing')}</div>;
   if (!item.data) return null;
 
   const tabsByKind: Record<Kind, string[]> = {
@@ -308,9 +327,12 @@ export default function ItemEditor({
         <div className="banner" style={{ background: 'var(--danger-bg)', color: 'var(--danger)' }}>
           {error}
           <span className="grow" />
+          {hasConflict && <button type="button" onClick={() => setComparing(true)}>{t('editor.conflict_compare')}</button>}
           <button onClick={reload}>{t('editor.reload')}</button>
         </div>
       )}
+      {comparing && <SaveConflictDialog workId={workId} path={path} body={body} meta={meta} baseMeta={baseMeta.current}
+        error={error} onSave={save} onClose={() => setComparing(false)} />}
       {(current === 'body' || current === 'code') && (
         <div className="form meta-bar">
           <label>
