@@ -2,6 +2,7 @@
 
 import time
 import webbrowser
+from secrets import compare_digest
 
 from starlette.responses import Response
 from starlette.routing import Route
@@ -80,7 +81,16 @@ async def update_start(request):
 
 
 async def update_apply(request):
-    return ok(st(request).updater.apply())
+    state = st(request)
+    if state.update_restart_token is not None:
+        value = await body(request)
+        token = value.get('desktop_token') if isinstance(value, dict) else None
+        if not isinstance(token, str) or not token.isascii() or not compare_digest(token, state.update_restart_token):
+            raise AppError(
+                Msg('server.update.desktop_required', 'Finish installing the update in the AtelierX desktop window.'),
+                403,
+            )
+    return ok(state.updater.apply())
 
 
 async def update_forget(request):

@@ -156,6 +156,10 @@ def main():
                     logger.info('Removed the download mark from %d bundled DLLs', unblocked)
             import webview
 
+            class UpdateBridge:
+                def update_restart_token(self):
+                    return app.state.app.update_restart_token
+
             def close_for_update():
                 # The update script waits for this process to end; a window that will not close is ended anyway.
                 threading.Timer(20, os._exit, (0,)).start()
@@ -172,6 +176,7 @@ def main():
                 height=960,
                 min_size=(960, 640),
                 text_select=True,
+                js_api=UpdateBridge(),
                 confirm_close=True,
                 localization={
                     'global.quitConfirmation': (

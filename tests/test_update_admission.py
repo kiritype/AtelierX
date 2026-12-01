@@ -114,3 +114,24 @@ def test_apply_refuses_background_and_cancelling_work(unlocked, monkeypatch, kin
         state.jobs.jobs['test'] = {'status': 'cancelling'}
     assert unlocked.post('/api/update/apply').status_code == 409
     assert up.status()['state'] == 'ready'
+
+
+def test_desktop_update_application_requires_its_window_token(paths, monkeypatch):
+    from starlette.testclient import TestClient
+
+    from atelierx.api.app import build_app
+
+    app = build_app(paths, desktop=True)
+    state = app.state.app
+    called = []
+    monkeypatch.setattr(state.updater, 'apply', lambda: called.append(True) or {'state': 'restarting'})
+    with TestClient(app, base_url='http://127.0.0.1:8765') as client:
+        assert client.post('/api/auth/setup', json={'password': 'test-update-123'}).status_code == 200
+        for value in ({}, {'desktop_token': 'wrong'}, {'desktop_token': '잘못된 값'}):
+            response = client.post('/api/update/apply', json=value)
+            assert response.status_code == 403
+            assert response.json()['error']['key'] == 'server.update.desktop_required'
+        assert called == []
+        response = client.post('/api/update/apply', json={'desktop_token': state.update_restart_token})
+        assert response.status_code == 200
+        assert called == [True]

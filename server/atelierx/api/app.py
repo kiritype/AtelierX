@@ -3,6 +3,7 @@
 import contextlib
 from datetime import datetime
 from pathlib import Path
+from secrets import token_urlsafe
 
 from starlette.applications import Starlette
 from starlette.middleware import Middleware
@@ -56,6 +57,7 @@ class State:
         self.paths = paths
         # The desktop window (pywebview) can hand the same address to the system browser.
         self.desktop = desktop
+        self.update_restart_token = token_urlsafe(32) if desktop else None
         self.cookie_name = COOKIE + '_' + sha256_text(str(paths.root.resolve()).casefold())[:12]
         self.dev = dev
         ensure_layout(paths)

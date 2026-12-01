@@ -1,8 +1,11 @@
 // @vitest-environment happy-dom
+import { UnsavedRegistry } from '../lib/unsaved';
+import { TabScope, UpdateDraftProvider } from './Unsaved';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, createElement, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { ApiError } from '../api';
 import { t } from '../i18n';
 import { useHelp, useStartupUpdateCheck } from './Help';
 
@@ -17,7 +20,7 @@ const openUpdate = () => {};
 const localStorageDescriptor = Object.getOwnPropertyDescriptor(window, 'localStorage') ?? {
   configurable: true, enumerable: true, writable: true, value: window.localStorage,
 };
-vi.mock('../api', () => ({ get, post }));
+vi.mock('../api', async (original) => ({ ...await original<typeof import('../api')>(), get, post }));
 vi.mock('./Toasts', () => ({ useToast: () => toast }));
 
 function Harness({ enabled = true }: { enabled?: boolean }) {
@@ -169,9 +172,12 @@ describe('update dialog', () => {
   const current = '8.8.0';
   const latest = '8.8.1';
   const backupName = 'backup-example.zip';
+  const desktopToken = { desktop_token: 'test-only-desktop-token' };
   let host: HTMLDivElement;
   let root: Root;
   let client: QueryClient;
+  let registry: UnsavedRegistry;
+  let toolsRegistry: UnsavedRegistry;
   let packaged: boolean;
   let state: 'idle' | 'ready' | 'downloading';
   let progress: { received?: number; total?: number };
@@ -190,6 +196,7 @@ describe('update dialog', () => {
   };
 
   beforeEach(async () => {
+    vi.stubGlobal('pywebview', { api: { update_restart_token: async () => desktopToken.desktop_token } });
     packaged = true;
     state = 'idle';
     progress = {};
@@ -214,7 +221,15 @@ describe('update dialog', () => {
     document.body.append(host);
     root = createRoot(host);
     client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    await act(async () => root.render(<QueryClientProvider client={client}><UpdateDialogHarness /></QueryClientProvider>));
+    registry = new UnsavedRegistry();
+    toolsRegistry = new UnsavedRegistry();
+    await act(async () => root.render(<QueryClientProvider client={client}>
+      <UpdateDraftProvider>
+        <TabScope registry={registry} tab="draft" label="Draft.md">{null}</TabScope>
+        <TabScope registry={toolsRegistry} tab="tools" label="Tool draft">{null}</TabScope>
+        <UpdateDialogHarness />
+      </UpdateDraftProvider>
+    </QueryClientProvider>));
   });
 
   afterEach(async () => {
@@ -244,7 +259,69 @@ describe('update dialog', () => {
 
     vi.stubGlobal('confirm', vi.fn(() => true));
     await click(action('update.restart')!);
-    expect(post).toHaveBeenCalledWith('/api/update/apply');
+    expect(post).toHaveBeenCalledWith('/api/update/apply', desktopToken);
+  });
+
+  it('lets the system browser prepare but not restart the desktop app', async () => {
+    vi.stubGlobal('pywebview', undefined);
+    await open();
+    await click(action('update.start')!);
+    await vi.waitFor(() => expect(host.textContent).toContain(t('server.update.desktop_required')));
+    expect(action('update.restart')).toBeUndefined();
+    expect(post.mock.calls.some(([url]) => url === '/api/update/apply')).toBe(false);
+  });
+
+  it('lists drafts and waits for all saves before it restarts', async () => {
+    let finishSave!: (value: boolean) => void;
+    const save = vi.fn(() => new Promise<boolean>((resolve) => { finishSave = resolve; }));
+    const saveTool = vi.fn(async () => true);
+    registry.set('draft', 'body', { dirty: true, save });
+    toolsRegistry.set('tools', 'prompt', { dirty: true, save: saveTool });
+    await open();
+    await click(action('update.start')!);
+    await vi.waitFor(() => expect(action('update.restart')).toBeDefined());
+    await click(action('update.restart')!);
+    expect(host.textContent).toContain('Draft.md');
+    expect(host.textContent).toContain('Tool draft');
+    await click(action('update.save_and_restart')!);
+    expect(post).not.toHaveBeenCalledWith('/api/update/apply', desktopToken);
+    await act(async () => finishSave(true));
+    expect(saveTool).toHaveBeenCalledOnce();
+    expect(post).toHaveBeenCalledWith('/api/update/apply', desktopToken);
+  });
+
+  it('retries a transient active request after saving a draft', async () => {
+    const save = vi.fn(async () => true);
+    registry.set('draft', 'body', { dirty: true, save });
+    await open();
+    await click(action('update.start')!);
+    await vi.waitFor(() => expect(action('update.restart')).toBeDefined());
+    post.mockRejectedValueOnce(new ApiError(409, { key: 'server.update.active_requests', text: 'Active requests' }));
+    await click(action('update.restart')!);
+    await click(action('update.save_and_restart')!);
+    await vi.waitFor(() => expect(post.mock.calls.filter(([url]) => url === '/api/update/apply')).toHaveLength(2));
+    expect(save).toHaveBeenCalledOnce();
+  });
+
+  it('blocks on a manual draft or a failed save and lets the user cancel', async () => {
+    const save = vi.fn(async () => false);
+    registry.set('draft', 'body', { dirty: true, save });
+    toolsRegistry.set('tools', 'prompt', { dirty: true });
+    await open();
+    await click(action('update.start')!);
+    await vi.waitFor(() => expect(action('update.restart')).toBeDefined());
+    await click(action('update.restart')!);
+    expect(action('update.save_and_restart')?.disabled).toBe(true);
+    await click(action('common.cancel')!);
+    expect(action('update.restart')).toBeDefined();
+    toolsRegistry.set('tools', 'prompt', null);
+    await click(action('update.restart')!);
+    await click(action('update.save_and_restart')!);
+    expect(save).toHaveBeenCalledOnce();
+    expect(toast).toHaveBeenCalledWith(expect.objectContaining({
+      text: t('leave.save_failed', { name: 'Draft.md' }),
+    }));
+    expect(post).not.toHaveBeenCalledWith('/api/update/apply', desktopToken);
   });
 
   it('defaults to unchecked each time the update dialog opens', async () => {
