@@ -131,12 +131,12 @@ it('returns to the start screen after locking and unlocking from standalone tool
 it('keeps the startup update result available after moving from home into the work list', async () => {
   const major = Number(__APP_VERSION__.split('.')[0]);
   const summary = { current: __APP_VERSION__, latest: [major + 1, 0, 0].join('.'), newer: true };
-  let finishCheck!: (result: typeof summary) => void;
-  const check = new Promise<typeof summary>(resolve => { finishCheck = resolve; });
+  let finishCheck!: (result: { available_version: string; notice_pending: boolean }) => void;
+  const check = new Promise<{ available_version: string; notice_pending: boolean }>(resolve => { finishCheck = resolve; });
   vi.mocked(get).mockImplementation(async url => {
     if (url === '/api/auth/status') return { initialized: true, unlocked, language: 'ko', theme: 'light', wait: 0 };
     if (url === '/api/settings') return { update_check_on_start: true };
-    if (url === '/api/update-check') return check;
+    if (url === '/api/update/check-status') return check;
     return {};
   });
   vi.mocked(post).mockImplementation(async url => {
@@ -146,10 +146,10 @@ it('keeps the startup update result available after moving from home into the wo
   });
   await mount();
   await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); });
-  expect(get).toHaveBeenCalledWith('/api/update-check');
+  expect(get).toHaveBeenCalledWith('/api/update/check-status');
   await click(t('start.works'));
-  await act(async () => finishCheck(summary));
-  expect(vi.mocked(get).mock.calls.filter(([url]) => url === '/api/update-check')).toHaveLength(1);
+  await act(async () => finishCheck({ available_version: summary.latest, notice_pending: true }));
+  expect(get).not.toHaveBeenCalledWith('/api/update-check');
   expect(button('Available update in work list')).toBeTruthy();
   await click('Available update in work list');
   expect(host.querySelector('.dialog > h3')?.textContent).toBe(t('help.check_update'));

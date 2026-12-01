@@ -3241,5 +3241,21 @@
   "server.covers.missing": "This work cover is missing.",
   "server.covers.gallery_scope": "Choose an image from this work.",
   "server.covers.limit": "A work can have at most {n} covers.",
-  "server.gallery.adopted_changed": "An adopted image changed: {path}. Review and adopt it again."
+  "server.gallery.adopted_changed": "An adopted image changed: {path}. Review and adopt it again.",
+  "help.check_again": "Check again",
+  "help.manual_not_before": "The server allows another check from {time}.",
+  "help.auto_check": "Automatic update checks",
+  "help.auto_on": "On",
+  "help.auto_off": "Off",
+  "help.last_success": "Last successful check",
+  "help.next_retry": "Next retry",
+  "help.last_known_latest": "At the last successful check, {version} was the latest version.",
+  "help.last_known_update": "Update at last successful check: {version}",
+  "help.check_status.unchecked": "Not checked",
+  "help.check_status.checking": "Checking",
+  "help.check_status.latest": "Up to date",
+  "help.check_status.available": "Update available",
+  "help.check_status.failed": "Check failed",
+  "server.about.update_wait": "Wait until the server allows another update check.",
+  "server.about.update_invalid": "GitHub returned an invalid release response."
 }

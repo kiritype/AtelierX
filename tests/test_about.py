@@ -101,9 +101,9 @@ def test_update_notice_state_survives_a_new_client_on_a_different_port(paths):
         assert first.post('/api/auth/setup', json={'password': 'pass1234', 'language': 'ko'}).status_code == 200
         begin = first.post('/api/update/notice/begin').json()
         assert begin == {'should_check': True, 'available_version': None, 'current_version': __version__}
-        result = {'current': '8.8.0', 'latest': '8.8.1', 'newer': True}
+        result = {'current': __version__, 'latest': '8.8.1', 'newer': True}
         assert first.post('/api/update/notice/result', json=result).json()['available_version'] == '8.8.1'
-        result_key = 'ok:8.8.1:8.8.0'
+        result_key = f"ok:8.8.1:{__version__}"
         assert first.post('/api/update/notice/claim-result', json={'key': result_key}).json() == {'claimed': True}
 
     # A new app state and a new browser origin still use the same app-root state file.

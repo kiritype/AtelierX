@@ -61,6 +61,7 @@ describe('startup update notice', () => {
       }
       return { claimed: true };
     });
+    get.mockImplementation(async () => ({ available_version: serverAvailable, notice_pending: !!pendingNotice }));
     toast.mockReset();
   });
 
@@ -87,7 +88,7 @@ describe('startup update notice', () => {
     expect(host.textContent).toContain('work screen');
     expect(host.querySelector('.update')).toBeNull();
 
-    await act(async () => { resolve({ current: '8.8.0', latest: '8.8.1', newer: true }); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+    await act(async () => { pendingNotice = { current: '8.8.0', latest: '8.8.1', newer: true }; serverAvailable = '8.8.1'; resolve({ available_version: '8.8.1', notice_pending: true }); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
     expect(host.querySelector('.update')).not.toBeNull();
     expect(toast).toHaveBeenCalledTimes(1);
 
@@ -96,17 +97,18 @@ describe('startup update notice', () => {
     get.mockClear();
     await act(async () => root.render(createElement(Harness)));
     expect(host.querySelector('.update')).not.toBeNull();
-    expect(get).not.toHaveBeenCalled();
+    expect(get.mock.calls.every(([url]) => url === '/api/update/check-status')).toBe(true);
     expect(toast).toHaveBeenCalledTimes(1);
   });
 
   it('restores the badge from app-root state without another release request', async () => {
+    serverAvailable = '8.8.1';
     post.mockImplementation(async (url: string) => url.endsWith('/begin')
       ? { should_check: false, available_version: '8.8.1', current_version: '8.8.1' }
       : { notice: null });
     await mount();
     expect(host.querySelector('.update')).not.toBeNull();
-    expect(get).not.toHaveBeenCalled();
+    expect(get.mock.calls.every(([url]) => url === '/api/update/check-status')).toBe(true);
     expect(toast).not.toHaveBeenCalled();
   });
 
@@ -121,7 +123,7 @@ describe('startup update notice', () => {
   it('does not request releases when startup checking is disabled', async () => {
     await mount(false);
     expect(host.textContent).toContain('work screen');
-    expect(get).not.toHaveBeenCalled();
+    expect(get.mock.calls.every(([url]) => url === '/api/update/check-status')).toBe(true);
   });
 
   it('delivers a pending result to the next screen after the first screen unmounts', async () => {
@@ -134,17 +136,18 @@ describe('startup update notice', () => {
     await act(async () => root.unmount());
     root = createRoot(host);
     await act(async () => root.render(createElement(Harness)));
-    await act(async () => { resolve({ current: '8.8.0', latest: '8.8.1', newer: true }); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
+    await act(async () => { pendingNotice = { current: '8.8.0', latest: '8.8.1', newer: true }; serverAvailable = '8.8.1'; resolve({ available_version: '8.8.1', notice_pending: true }); await Promise.resolve(); await Promise.resolve(); await Promise.resolve(); });
 
     expect(host.querySelector('.update')).not.toBeNull();
-    expect(get).toHaveBeenCalledTimes(1);
+    expect(get).toHaveBeenCalledTimes(2);
     expect(toast).toHaveBeenCalledTimes(1);
   });
 
   it('does not depend on browser storage to persist notice state', async () => {
     vi.spyOn(Date, 'now').mockReturnValue(2_000_000_000_000);
     Object.defineProperty(window, 'localStorage', { configurable: true, get: () => { throw new Error('blocked'); } });
-    get.mockResolvedValue({ current: '8.8.1', latest: '8.8.2', newer: true });
+    pendingNotice = { current: '8.8.1', latest: '8.8.2', newer: true };
+    get.mockResolvedValue({ available_version: '8.8.2', notice_pending: true });
     await mount();
     await act(async () => { await Promise.resolve(); await Promise.resolve(); });
     expect(host.querySelector('.update')).not.toBeNull();
@@ -155,7 +158,7 @@ describe('startup update notice', () => {
     get.mockClear();
     await act(async () => root.render(createElement(Harness)));
     expect(host.querySelector('.update')).not.toBeNull();
-    expect(post).toHaveBeenCalledWith('/api/update/notice/begin');
+    expect(post).toHaveBeenCalledWith('/api/update/notice/consume');
     expect(toast).toHaveBeenCalledTimes(1);
   });
 });
@@ -322,6 +325,59 @@ describe('update dialog', () => {
       text: t('leave.save_failed', { name: 'Draft.md' }),
     }));
     expect(post).not.toHaveBeenCalledWith('/api/update/apply', desktopToken);
+  });
+
+  it('shows the current failure and labels a previous latest result with its successful check time', async () => {
+    const usual = get.getMockImplementation()!;
+    const result = { current, latest: current, newer: false, notes: '', url: '/release' };
+    const lastSuccess = Date.now() - 5000;
+    let requests = 0;
+    get.mockImplementation(async (url: string) => {
+      if (url === '/api/update/check-status') return {
+        status: requests > 1 ? 'failed' : 'latest', last_success: lastSuccess, result,
+      };
+      if (url !== '/api/update-check') return usual(url);
+      if (requests++) throw new ApiError(502, { key: 'test.offline', text: 'Connection failed' });
+      return result;
+    });
+    await click(host.querySelector('main > button')!);
+    await vi.waitFor(() => expect(host.textContent).toContain(t('help.up_to_date', { current })));
+    await click(action('help.check_again')!);
+    await vi.waitFor(() => expect(host.textContent).toContain('Connection failed'));
+    expect(host.textContent).toContain(t('help.check_status.failed'));
+    expect(host.textContent).toContain(new Date(lastSuccess).toLocaleString());
+    expect(host.textContent).toContain(t('help.last_known_latest', { version: current }));
+    expect(host.textContent).not.toContain(t('help.up_to_date', { current }));
+  });
+
+  it('preserves a prepared update after the release check fails', async () => {
+    state = 'ready';
+    const usual = get.getMockImplementation()!;
+    get.mockImplementation(async (url: string) => {
+      if (url !== '/api/update-check') return usual(url);
+      throw new ApiError(502, { key: 'test.offline', text: 'Connection failed' });
+    });
+    await click(host.querySelector('main > button')!);
+    await vi.waitFor(() => expect(action('update.restart')).toBeDefined());
+    expect(host.textContent).toContain(t('update.ready_without_backup', { version: latest }));
+    vi.stubGlobal('confirm', vi.fn(() => true));
+    await click(action('update.restart')!);
+    expect(post).toHaveBeenCalledWith('/api/update/apply', desktopToken);
+  });
+
+  it('can check again in the same dialog after a failure', async () => {
+    let checks = 0;
+    const regular = get.getMockImplementation()!;
+    get.mockImplementation(async (url: string) => {
+      if (url !== '/api/update-check') return regular(url);
+      if (++checks === 1) throw new ApiError(502, { key: 'test.offline', text: 'Connection failed' });
+      return { current, latest, newer: true, notes: '', url: '/release' };
+    });
+    await click(host.querySelector('main > button')!);
+    await vi.waitFor(() => expect(host.textContent).toContain('Connection failed'));
+    await click(action('help.check_again')!);
+    await vi.waitFor(() => expect(action('update.start')).toBeDefined());
+    expect(checks).toBe(2);
   });
 
   it('defaults to unchecked each time the update dialog opens', async () => {
