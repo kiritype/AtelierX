@@ -202,7 +202,7 @@ button.start-choice { min-height: 104px; display: flex; align-items: center; gap
 .work-card:hover { border-color: var(--accent); }
 .work-card-cover { border-radius: 6px; }
 .work-card-title { display: flex; justify-content: space-between; align-items: start; gap: 6px; }
-.work-card-title strong { padding-block: 6px; min-width: 0; overflow-wrap: anywhere; }
+.work-card-title .work-open { padding: 6px 2px; min-width: 0; overflow-wrap: anywhere; text-align: start; font-weight: 700; background: transparent; border: 0; }
 .work-card-title .menu { flex-shrink: 0; }
 .work-cover-row { padding: 6px 0; border-bottom: 1px solid var(--border); }
 .work-cover-row .grow { min-width: 8rem; overflow-wrap: anywhere; }
@@ -266,6 +266,7 @@ button.start-choice { min-height: 104px; display: flex; align-items: center; gap
   cursor: pointer; white-space: nowrap; color: var(--text-2); }
 .tab:hover { color: var(--text); }
 .tab.on { background: var(--panel); color: var(--text); font-weight: 600; box-shadow: inset 0 -2px var(--accent); }
+.tab-select { display: inline-flex; align-items: center; gap: 6px; color: inherit; font: inherit; background: transparent; border: 0; padding: 2px 0; }
 .tab .pin { color: var(--accent); display: inline-flex; }
 .tab .dirty { color: var(--accent); font-size: 10px; }
 .tab .x { border: 0; background: transparent; padding: 2px; color: var(--text-3); display: inline-flex; border-radius: 4px; }

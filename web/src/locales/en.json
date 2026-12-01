@@ -1473,6 +1473,8 @@
   "server.installs.no_folder": "The image server has no folder for {kind}.",
   "server.installs.folder_taken": "The trainer folder is not empty: {path}",
   "server.installs.restart_failed": "The image server did not come back. Start it yourself.",
+  "tabs.editor_tabs": "Editor tabs",
+  "works.menu_for": "Menu for {name}",
   "tabs.close": "Close",
   "tabs.close_others": "Close other tabs",
   "tabs.close_right": "Close tabs to the right",

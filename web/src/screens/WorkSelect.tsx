@@ -120,12 +120,18 @@ export default function WorkSelect({ help, onOpen, onOpenTools, onBack, onLock }
           <div key={work.id} className="work-card" onClick={() => onOpen(work.id)}>
             {work.cover_url && <CoverThumbnail key={work.cover_url} src={work.cover_url} />}
             <div className="work-card-title">
-              <strong>{work.name}</strong>
+              <button type="button" className="work-open" onClick={(e) => { e.stopPropagation(); onOpen(work.id); }}>
+                {work.name}
+              </button>
               <button
+                type="button"
                 className="ghost menu"
+                aria-haspopup="menu"
+                aria-label={t('works.menu_for', { name: work.name })}
                 onClick={(e) => {
                   e.stopPropagation();
-                  setMenu({ x: e.clientX, y: e.clientY, work });
+                  const anchor = e.currentTarget.getBoundingClientRect();
+                  setMenu({ x: e.detail ? e.clientX : anchor.left, y: e.detail ? e.clientY : anchor.bottom, work });
                 }}
               >
                 ⋯
