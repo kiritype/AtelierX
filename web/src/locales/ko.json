@@ -1576,6 +1576,8 @@
   "server.installs.no_folder": "이미지 생성 서버에 {kind} 폴더가 없습니다.",
   "server.installs.folder_taken": "학습 도구 폴더가 비어 있지 않습니다: {path}",
   "server.installs.restart_failed": "이미지 생성 서버가 다시 켜지지 않았습니다. 직접 켜세요.",
+  "tabs.editor_tabs": "편집 탭",
+  "works.menu_for": "{name} 작품 메뉴",
   "tabs.close": "닫기",
   "tabs.close_others": "이 탭 외에 모두 닫기",
   "tabs.close_right": "오른쪽 탭 모두 닫기",

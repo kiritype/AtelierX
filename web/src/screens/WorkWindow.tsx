@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react';
+import { lazy, Suspense, useCallback, useEffect, useId, useMemo, useRef, useState, useSyncExternalStore } from 'react';
 import { ApiError, get, post } from '../api';
 import AuxPanel, { type AuxTab } from '../components/AuxPanel';
 import type { Attachment } from '../components/AgentPanel';
@@ -73,6 +73,7 @@ export default function WorkWindow({ workId, help, initialDeployCode, onOpenWork
   const [llmBusy, setLlmBusy] = useState(false);
   const jobs = useQuery<Job[]>({ queryKey: ['jobs'], queryFn: () => get('/api/jobs') });
   const [tabs, setTabs] = useState<Tab[]>([]);
+  const tabsId = useId();
   const [pinned, setPinned] = useState<string[]>([]);
   // Unsaved changes of every tab (#88): each screen registers its own; closing, leaving and locking ask here.
   const [unsaved] = useState(() => new UnsavedRegistry());
@@ -589,24 +590,47 @@ export default function WorkWindow({ workId, help, initialDeployCode, onOpenWork
           )}
         </div>
         <div className="editor-area">
-          <div className="tabs">
-            {tabs.map((tab) => {
+          <div className="tabs" role="tablist" aria-label={t('tabs.editor_tabs')}>
+            {tabs.map((tab, index) => {
               const key = tabKey(tab);
+              const selected = key === active;
               return (
                 <div
                   key={key}
-                  className={`tab${key === active ? ' on' : ''}`}
+                  className={`tab${selected ? ' on' : ''}`}
+                  role="presentation"
                   onClick={() => setActive(key)}
                   onContextMenu={(e) => {
                     e.preventDefault();
                     setTabMenu({ key, x: e.clientX, y: e.clientY });
                   }}
                 >
-                  {pinned.includes(key) && <span className="pin" title={t('tabs.pin')}><Icon name="pin" size={13} /></span>}
-                  <span className="tab-title">{tabTitle(tab)}</span>
-                  {unsaved.dirty(key) && <span className="dirty" title={t('status.unsaved')}>●</span>}
+                  <button type="button" className="tab-select" role="tab" id={`${tabsId}-tab-${index}`}
+                    aria-selected={selected} aria-controls={`${tabsId}-panel-${index}`}
+                    tabIndex={selected || (!current && index === 0) ? 0 : -1}
+                    onClick={(event) => { event.stopPropagation(); setActive(key); }}
+                    onKeyDown={(event) => {
+                      let target: number;
+                      switch (event.key) {
+                        case 'ArrowLeft': target = (index + tabs.length - 1) % tabs.length; break;
+                        case 'ArrowRight': target = (index + 1) % tabs.length; break;
+                        case 'Home': target = 0; break;
+                        case 'End': target = tabs.length - 1; break;
+                        default: return;
+                      }
+                      event.preventDefault();
+                      event.stopPropagation();
+                      setActive(tabKey(tabs[target]));
+                      document.getElementById(`${tabsId}-tab-${target}`)?.focus();
+                    }}>
+                    {pinned.includes(key) && <span className="pin" title={t('tabs.pin')}><Icon name="pin" size={13} /></span>}
+                    <span className="tab-title">{tabTitle(tab)}</span>
+                    {unsaved.dirty(key) && <span className="dirty" title={t('status.unsaved')}>●</span>}
+                  </button>
                   <button
+                    type="button"
                     className="x"
+                    tabIndex={selected ? 0 : -1}
                     aria-label={t('tabs.close')}
                     onClick={(e) => {
                       e.stopPropagation();
@@ -622,12 +646,12 @@ export default function WorkWindow({ workId, help, initialDeployCode, onOpenWork
           {tabMenu && <ContextMenu x={tabMenu.x} y={tabMenu.y} items={tabMenuItems(tabMenu.key)} onClose={() => setTabMenu(null)} />}
           <div className="tab-body">
             {tabs.length === 0 && <EmptyEditor onQuickOpen={() => setQuickOpen(true)} />}
-            {tabs.map((tab) => {
+            {tabs.map((tab, index) => {
               const key = tabKey(tab);
               return (
-                <div
-                  key={key}
-                  style={{ display: key === active ? 'contents' : 'none' }}
+                <div key={key} role="tabpanel" id={`${tabsId}-panel-${index}`}
+                  aria-labelledby={`${tabsId}-tab-${index}`} hidden={key !== active}
+                  style={{ display: key === active ? undefined : 'none', height: '100%' }}
                 >
                   <TabScope registry={unsaved} tab={key} label={tabTitle(tab)}>
                   <ErrorBoundary label={tabTitle(tab)}>

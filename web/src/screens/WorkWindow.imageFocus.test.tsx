@@ -44,6 +44,17 @@ it('keeps the original workspace and live generation form mounted during image f
     }
     expect(host.querySelector('.generation-details')).toBeTruthy();
 
+    const editorTabs = [...host.querySelectorAll<HTMLButtonElement>('[role="tab"]')];
+    expect(editorTabs).toHaveLength(2);
+    editorTabs[0].focus();
+    await act(async () => editorTabs[0].dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true })));
+    expect(document.activeElement).toBe(editorTabs[1]);
+    expect(editorTabs[1].getAttribute('aria-selected')).toBe('true');
+    expect(document.getElementById(editorTabs[1].getAttribute('aria-controls')!)?.hidden).toBe(false);
+    await act(async () => editorTabs[1].dispatchEvent(new KeyboardEvent('keydown', { key: 'Home', bubbles: true })));
+    expect(document.activeElement).toBe(editorTabs[0]);
+    expect(editorTabs[0].getAttribute('aria-selected')).toBe('true');
+
     const main = host.querySelector<HTMLElement>('.main')!;
     const side = host.querySelector('#work-side-panel')!.firstElementChild;
     const aux = host.querySelector<HTMLElement>('.aux')!;
