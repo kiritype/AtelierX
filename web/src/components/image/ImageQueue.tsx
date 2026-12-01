@@ -49,7 +49,13 @@ export default function ImageQueue() {
       toast({ text: err instanceof ApiError ? tm(err.msg) : String(err), tone: 'error' });
     }
   };
-  if (!data) return null;
+  const loadError = queue.isError && <div>
+    <p className="error-text" role="alert">{t('queue.load_failed')}</p>
+    <button type="button" disabled={queue.isFetching} onClick={() => void queue.refetch()}>{t('common.retry')}</button>
+  </div>;
+  if (!data) return <div className="pad image-queue">
+    {loadError || <p role="status">{t('common.loading')}</p>}
+  </div>;
   const jobs = [...data.jobs]
     .filter((j) => show === 'all' || (show === 'active' ? ['running', 'cancelling', 'queued'].includes(j.status) : !['running', 'cancelling', 'queued'].includes(j.status)))
     .sort((a, b) => (ORDER[a.status] ?? 5) - (ORDER[b.status] ?? 5) || (a.status === 'queued' ? a.created_at.localeCompare(b.created_at) : b.created_at.localeCompare(a.created_at)));
@@ -57,6 +63,7 @@ export default function ImageQueue() {
 
   return (
     <div className="pad col image-queue">
+      {loadError}
       <div className="row">
         <strong>{data.paused ? t('queue.paused') : t('queue.running')}</strong>
         <span className="faint">

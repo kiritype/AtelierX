@@ -104,6 +104,11 @@ export default function WorkSelect({ help, onOpen, onOpenTools, onBack, onLock }
       </div>
       {dialog === 'import' && <PackageImportDialog onClose={() => setDialog(null)} onImported={refresh} />}
       {dialog && typeof dialog === 'object' && 'pack' in dialog && <PackageExportDialog ids={dialog.pack} onClose={() => setDialog(null)} />}
+      {works.isPending && <div className="empty" role="status">{t('common.loading')}</div>}
+      {works.isError && <div className="empty">
+        <p className="error-text" role="alert">{t('works.load_failed')}</p>
+        <button type="button" disabled={works.isFetching} onClick={() => void works.refetch()}>{t('common.retry')}</button>
+      </div>}
       {works.data && list.length === 0 && !search && (
         <div className="empty">
           <p>{t('works.empty')}</p>
