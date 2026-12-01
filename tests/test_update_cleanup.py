@@ -244,10 +244,17 @@ def test_desktop_waits_for_window_load_before_cleanup(paths, monkeypatch):
             callback()
         cleanup.start.assert_called_once()
 
+    expose = Mock()
+    pick = Mock(return_value=(str(paths.root),))
+    folder_dialog = object()
+    fake_window = SimpleNamespace(
+        events=SimpleNamespace(loaded=Loaded()), expose=expose, create_file_dialog=pick
+    )
     fake_webview = SimpleNamespace(
         settings={},
         start=show,
-        create_window=lambda *a, **k: SimpleNamespace(events=SimpleNamespace(loaded=Loaded())),
+        create_window=lambda *a, **k: fake_window,
+        FileDialog=SimpleNamespace(FOLDER=folder_dialog),
     )
     monkeypatch.setitem(sys.modules, 'webview', fake_webview)
     monkeypatch.setattr(sys, 'argv', ['atelierx'])
@@ -267,4 +274,10 @@ def test_desktop_waits_for_window_load_before_cleanup(paths, monkeypatch):
     monkeypatch.setattr(desktop.uvicorn, 'Config', lambda *a, **k: None)
     monkeypatch.setattr(desktop, 'show_error', lambda message: pytest.fail(message))
     assert desktop.main() == 0
+    expose.assert_called_once()
+    select_folder = expose.call_args.args[0]
+    assert select_folder() == str(paths.root)
+    pick.assert_called_once_with(folder_dialog)
+    pick.return_value = None
+    assert select_folder() is None
     cleanup.stop.assert_called_once()

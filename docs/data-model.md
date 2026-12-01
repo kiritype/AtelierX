@@ -84,7 +84,7 @@
 | 프로그램 | `app/` | 업데이트는 `app/`만 교체하고 나머지는 건드리지 않는다 |
 | 앱 설정 | `config/settings.json` | 경로는 앱 폴더 기준 상대 경로로 적는다(앱 폴더를 옮겨도 유지) |
 | 금고 | `config/vault.json` | API 키 등 인증 정보. 마스터 비밀번호로 암호화하며 OS에 의존하지 않는다([금고](#금고)). `data/`와 분리해 두어 데이터만 공유할 때 키가 섞이지 않게 한다 |
-| 앱 상태 | `state/` | 작업 대기열(`queue.json`), GPU 상태, 화면 상태(`ui.json`: 마지막 작품, 열린 탭, 패널 너비, 작품별로 고른 페르소나 `persona_by_work`). 지워도 작품 데이터에는 영향이 없다 |
+| 앱 상태 | `state/` | 작업 대기열(`queue.json`), GPU 상태, 화면 상태(`ui.json`: 마지막 작품, 열린 탭, 패널 너비, 작품별로 고른 페르소나 `persona_by_work`, 작품별 마지막 내보내기 경로 `works[작품 ID].last_export_target`). 지워도 작품 데이터에는 영향이 없다 |
 | 데이터 루트 | `data/` | 개발 중에는 저장소의 `data/`(git 제외) |
 | 출력 루트 | `output/` | 큰 파일 |
 | LoRA 폴더 | `output/loras/` | 학습한 LoRA의 원본. 설정에서 다른 폴더로 바꿀 수 있다(앱 밖을 가리키는 유일한 경로). 이미지 생성 서버에는 그 LoRA 폴더 안의 `atelierx` 폴더 링크로 보인다([결정 0025](decisions/0025-lora-folder-link.md)) |

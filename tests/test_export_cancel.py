@@ -7,6 +7,7 @@ import pytest
 from atelierx.core import exporter
 from atelierx.core.events import Events
 from atelierx.core.jobs import Jobs
+from atelierx.core.paths import AppPaths
 from atelierx.core.work_jobs import WorkJobs
 
 
@@ -36,7 +37,7 @@ def test_cancel_waits_for_current_write_and_stops_following_files(tmp_path, monk
 
     async def scenario():
         jobs = Jobs(Events())
-        service = WorkJobs(SimpleNamespace(root=tmp_path / 'app'), None, None, jobs.events, jobs)
+        service = WorkJobs(AppPaths.for_dev(tmp_path / 'app'), None, None, jobs.events, jobs)
         public = service.export(work, {'target': str(target)})
         task = jobs.jobs[public['id']]['_task']
         try:
@@ -98,7 +99,7 @@ def test_cancel_after_last_write_is_done_leaves_successful_result(tmp_path):
             item_paths=list,
         )
         jobs = Jobs(Events())
-        service = WorkJobs(SimpleNamespace(root=tmp_path / 'app'), None, None, jobs.events, jobs)
+        service = WorkJobs(AppPaths.for_dev(tmp_path / 'app'), None, None, jobs.events, jobs)
         job = service.export(work, {'target': str(tmp_path / 'output')})
         await jobs.jobs[job['id']]['_task']
         result = jobs.cancel(job['id'])
@@ -130,7 +131,7 @@ def test_event_loop_shutdown_drains_export_writer(tmp_path, monkeypatch):
     monkeypatch.setattr(exporter, 'export', export)
 
     async def scenario():
-        service = WorkJobs(SimpleNamespace(root=tmp_path / 'app'), None, None, jobs.events, jobs)
+        service = WorkJobs(AppPaths.for_dev(tmp_path / 'app'), None, None, jobs.events, jobs)
         service.export(work, {'target': str(target)})
         assert await asyncio.to_thread(entered.wait, 5)
         # asyncio.run cancels every remaining Task as this main coroutine exits.

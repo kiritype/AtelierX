@@ -180,6 +180,12 @@ def main():
                     )
                 },
             )
+
+            def pick_export_folder():
+                selection = window.create_file_dialog(webview.FileDialog.FOLDER)
+                return str(selection[0]) if selection else None
+
+            window.expose(pick_export_folder)
             window.events.loaded += updater.cleanup.start
             webview.start(gui='edgechromium', private_mode=True, storage_path=str(paths.state / 'webview'))
         return 0
