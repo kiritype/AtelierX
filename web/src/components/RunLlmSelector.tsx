@@ -1,6 +1,7 @@
 import { useQuery } from '@tanstack/react-query';
-import { get } from '../api';
-import { t } from '../i18n';
+import { get, ApiError } from '../api';
+import { useId } from 'react';
+import { t, tm } from '../i18n';
 
 export type LlmOverride = { provider?: string; model?: string };
 type Provider = { name: string; type?: string; default_model?: string | null };
@@ -31,6 +32,14 @@ export default function RunLlmSelector({ task, value, onChange, disabled }: {
   const effective = effectiveRunLlm(task, value, doc);
   const fallback = effectiveRunLlm(task, value?.provider ? { provider: value.provider } : undefined, doc);
 
+  const listId = useId();
+  const models = useQuery<{ models: string[] }>({
+    queryKey: ['run-llm-models', effective.providerId],
+    queryFn: () => get(`/api/providers/${encodeURIComponent(effective.providerId)}/models`),
+    enabled: false,
+    retry: false,
+  });
+
   return <fieldset className="col run-llm-selector" disabled={disabled} style={{ border: '1px solid var(--border)', borderRadius: 8 }}>
     <legend>{t('run_llm.title')} · {t(`llm.task.${task}`)}</legend>
     <div className="row">
@@ -44,13 +53,21 @@ export default function RunLlmSelector({ task, value, onChange, disabled }: {
         </select>
       </label>
       <label className="col grow">{t('run_llm.model')}
-        <input aria-label={t('run_llm.model')} value={value?.model ?? ''} placeholder={t('run_llm.use_default', { model: fallback.model ?? '—' })}
+        <input aria-label={t('run_llm.model')} list={models.data?.models.length ? listId : undefined} value={value?.model ?? ''} placeholder={t('run_llm.use_default', { model: fallback.model ?? '—' })}
           onChange={(e) => {
             const model = e.target.value;
             onChange(value?.provider ? { ...value, model } : (model ? { model } : undefined));
           }} />
+        <datalist id={listId}>{models.data?.models.map((model) => <option key={model} value={model} />)}</datalist>
       </label>
+      <button type="button" disabled={!doc?.providers?.[effective.providerId] || models.isFetching} onClick={() => void models.refetch()}>
+        {t(models.isFetching ? 'common.loading' : 'run_llm.load_models')}
+      </button>
     </div>
+    {models.isError && <div role="alert" className="error-text">
+      {models.error instanceof ApiError ? tm(models.error.msg) : t('run_llm.models_error')}
+    </div>}
+    {models.isSuccess && !models.data.models.length && <span className="faint">{t('run_llm.models_empty')}</span>}
     <span className="faint">{t('run_llm.effective', { connection: effective.providerName, model: effective.model ?? t('run_llm.not_configured') })}</span>
     <span className="faint">{t('run_llm.hint')}</span>
   </fieldset>;
