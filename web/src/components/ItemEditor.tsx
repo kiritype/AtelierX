@@ -9,6 +9,7 @@ import MessageMarkdown from './MessageMarkdown';
 import ImageDesign from './ImageDesign';
 import ImageGallery from './image/ImageGallery';
 import EditorLlmTools from './EditorLlmTools';
+import type { DeployCodeTarget } from '../imageTypes';
 import type { ImageView } from '../types';
 import JsxWorkbench from './JsxWorkbench';
 import { createSaver } from '../lib/exampleSaver';
@@ -32,6 +33,8 @@ export default function ItemEditor({
   workId,
   path,
   info,
+  editDeployCode,
+  outfitRequest,
   onStatus,
   onReview,
   onRenamed,
@@ -41,6 +44,8 @@ export default function ItemEditor({
   workId: string;
   path: string;
   info: WorkInfo;
+  editDeployCode?: (workId: string, target: DeployCodeTarget) => void;
+  outfitRequest?: { id: string };
   onStatus: (status: EditorStatus) => void;
   onReview: (draft: string) => void;
   onRenamed?: (from: string, to: string) => void;
@@ -90,6 +95,9 @@ export default function ItemEditor({
   latestEdit.current = { body, meta };
   // The server resolves old or missing kind values (e.g. greeting → start); an unknown value falls back the same way.
   const kind: Kind = KINDS.includes(meta.kind) ? meta.kind : (item.data?.kind ?? (path.endsWith('.jsx') ? 'jsx' : 'lorebook'));
+  useEffect(() => {
+    if (outfitRequest && kind === 'character') setInner('image');
+  }, [outfitRequest, kind]);
   const suggest = useQuery({
     queryKey: ['suggest-id', workId, kind],
     queryFn: () => get(`/api/works/${workId}/suggest-id?kind=${kind}`),
@@ -415,11 +423,11 @@ export default function ItemEditor({
         {/* Raw HTML in a document stays text: the preview runs in the app and must never execute a document. */}
         {current === 'preview' && <div className="preview"><MessageMarkdown text={body} /></div>}
         {(current === 'image' || imageDirty) && <div style={{ display: current === 'image' ? 'block' : 'none' }}>
-          <ImageDesign key={meta.id ?? ''} workId={workId} characterId={meta.id} info={info} onReview={onReview} beforeConvert={save} openImage={onImage} onDirtyChange={setImageDirty} />
+          <ImageDesign key={meta.id ?? ''} outfitRequest={outfitRequest} workId={workId} characterId={meta.id} info={info} onReview={onReview} beforeConvert={save} openImage={onImage} onDirtyChange={setImageDirty} />
         </div>}
         {current === 'gallery' && (meta.id ? <div style={{ height: '100%', overflow: 'auto' }}>
           <div className="row image-flow"><button onClick={() => onImage?.('generate', meta.id)}>{t('flow.generate')}</button><button onClick={() => onImage?.('lora', meta.id)}>{t('flow.lora')}</button></div>
-          <ImageGallery key={`${workId}:${meta.id}`} workId={workId} characterId={meta.id} openLab={() => onImage?.('lab', meta.id)} openTools={() => onImage?.('tools', meta.id)} />
+          <ImageGallery key={`${workId}:${meta.id}`} editDeployCode={editDeployCode} workId={workId} characterId={meta.id} openLab={() => onImage?.('lab', meta.id)} openTools={() => onImage?.('tools', meta.id)} />
         </div> : <div className="empty">{t('image.need_id')}</div>)}
         {current === 'props' && (
           <JsxWorkbench

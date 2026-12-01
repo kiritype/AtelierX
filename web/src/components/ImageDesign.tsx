@@ -19,8 +19,9 @@ const DESIGN_URL = (workId: string, characterId: string) => `/api/works/${workId
 // Commas and line breaks outside brackets separate entries, so weighted groups stay whole (#148).
 const joinTags = (tags?: string[]) => (tags ?? []).join(', ');
 
-export default function ImageDesign({ workId, characterId, info, onReview: _onReview, beforeConvert, openImage, onDirtyChange }: {
+export default function ImageDesign({ workId, characterId, info, onReview: _onReview, beforeConvert, openImage, onDirtyChange, outfitRequest }: {
   workId: string; characterId?: string; info: WorkInfo; onReview: (draft: string) => void;
+  outfitRequest?: { id: string };
   beforeConvert?: () => Promise<boolean>; openImage?: (view: ImageView, characterId: string, outfitId?: string) => void;
   onDirtyChange?: (dirty: boolean) => void;
 }) {
@@ -112,6 +113,13 @@ export default function ImageDesign({ workId, characterId, info, onReview: _onRe
     } catch (err) { toast({ text: err instanceof ApiError ? tm(err.msg) : String(err), tone: 'error' }); }
     finally { setConverting(false); }
   }
+  const codeInput = useRef<HTMLInputElement>(null);
+  const requestedOutfit = outfitRequest && draft?.outfits?.[outfitRequest.id];
+  useEffect(() => {
+    if (!requestedOutfit || !codeInput.current) return;
+    codeInput.current.focus();
+  }, [outfitRequest, !!requestedOutfit]);
+
   function navigate(view: ImageView, outfitId?: string) {
     if (dirty) setDestination({ view, outfitId });
     else openImage?.(view, characterId!, outfitId);
@@ -163,7 +171,7 @@ export default function ImageDesign({ workId, characterId, info, onReview: _onRe
       {Object.entries(doc.outfits ?? {}).map(([id, outfit]) => <Part key={id} title={<><span>{outfit.name?.trim() || `${t('image.outfit')} ${id}`}</span>{outfit.name?.trim() && <span className="faint mono small"> · {id}</span>}{outfit.code && <span className="chip small mono" title={t('lib.code')}>{outfit.code}</span>}{doc.default_outfit === id && <span className="chip">{t('image.design.default')}</span>}</>} status={status[`outfit:${id}`]} source={outfit.source}>
         <div className="row wrap image-design-outfit-meta">
           <label className="col grow">{t('image.design.outfit_name')}<input value={outfit.name ?? ''} onChange={(e) => patchOutfit(id, { name: e.target.value })} /></label>
-          <label className="col" title={t('lib.code_hint')}>{t('lib.code')}<input className="mono image-design-code" value={outfit.code ?? ''} onChange={(e) => patchOutfit(id, { code: e.target.value })} /></label>
+          <label className="col" title={t('lib.code_hint')}>{t('lib.code')}<input ref={outfitRequest?.id === id ? codeInput : undefined} className="mono image-design-code" value={outfit.code ?? ''} onChange={(e) => patchOutfit(id, { code: e.target.value })} /></label>
           <label className="row"><input type="radio" name={`default-outfit-${workId}-${characterId}`} checked={doc.default_outfit === id} onChange={() => patchDesign({ default_outfit: id })} />{t('image.design.default')}</label>
           <button className="danger" onClick={() => deleteOutfit(id)}>{t('common.delete')}</button>
         </div>

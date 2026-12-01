@@ -153,3 +153,94 @@ it('honors returning to settings while a refreshed preview is still pending', as
     expect(host.querySelector('.deploy-dialog')?.getAttribute('data-stage')).toBe('settings');
   } finally { await act(async () => root.unmount()); qc.clear(); host.remove(); }
 });
+
+
+it('filters problem rows without changing upload scope and routes missing codes', async () => {
+  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  qc.setQueryData(['deploy-targets'], { targets: [{ id: 'main', name: 'Demo', ready: true, path_format: '{work}', public_url: '' }] });
+  qc.setQueryData(['work-deploy', 'W001'], { target: 'main', path_format: '{work}' });
+  qc.setQueryData(['image-lib-rules'], { ratings: [] });
+  qc.setQueryData(['deploy-history', 'W001'], { records: [] });
+  const row = { character_id: 'C001', outfit_id: 'o01', expression_id: 'smile', outfit_code: 'coat', expression_code: '001' };
+  vi.mocked(post).mockImplementation(async (url) => url.endsWith('/plan') ? {
+    rows: [
+      { ...row, source: 'a.png', path: 'first.webp', status: 'new' },
+      { ...row, source: 'b.png', status: 'no_code', outfit_code: '', expression_code: '' },
+      { ...row, source: 'c.png', path: 'duplicate.webp', status: 'clash' },
+    ],
+    counts: { new: 1, no_code: 1, clash: 1 }, missing: [],
+  } : { id: 'run', status: 'running', total: 1, done: 0, results: [] });
+  const edit = vi.fn();
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const button = (label: string) => [...host.querySelectorAll('button')].find((node) => node.textContent?.trim() === label)!;
+  const click = (node: HTMLElement) => act(async () => node.click());
+  try {
+    await act(async () => root.render(<QueryClientProvider client={qc}>
+      <DeployUpload scope={{ work: 'W001' }} close={() => {}} fail={vi.fn()} editCode={edit} />
+    </QueryClientProvider>));
+    await click(button(t('deploy.preview')));
+    expect(host.querySelectorAll('tbody tr')).toHaveLength(3);
+    await click(host.querySelector('.deploy-dialog input[type="checkbox"]')!);
+    expect(host.querySelectorAll('tbody tr')).toHaveLength(2);
+    expect(button(t('deploy.upload_candidates', { n: 1, m: 0 })).disabled).toBe(false);
+    await click(button(t('deploy.edit_outfit_code')));
+    expect(edit).toHaveBeenLastCalledWith('W001', { kind: 'outfit', characterId: 'C001', outfitId: 'o01' });
+    await click(button(t('deploy.edit_expression_code')));
+    expect(edit).toHaveBeenLastCalledWith('W001', { kind: 'expression', expressionId: 'smile' });
+    expect(button(t('deploy.upload_candidates', { n: 1, m: 0 })).disabled).toBe(true);
+  } finally {
+    await act(async () => root.unmount());
+    qc.clear();
+    host.remove();
+  }
+});
+
+it('ignores a preview that resolves after the user opens the code editor', async () => {
+  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
+  qc.setQueryData(['deploy-targets'], { targets: [{ id: 'main', name: 'Demo', ready: true, path_format: '{work}', public_url: '' }] });
+  qc.setQueryData(['work-deploy', 'W001'], { target: 'main', path_format: '{work}' });
+  qc.setQueryData(['image-lib-rules'], { ratings: [] });
+  qc.setQueryData(['deploy-history', 'W001'], { records: [] });
+  const row = { character_id: 'C001', outfit_id: 'o01', expression_id: 'smile', outfit_code: 'coat', expression_code: '001' };
+  let finishPreview!: (plan: unknown) => void;
+  let previewCount = 0;
+  const plan = {
+    rows: [
+      { ...row, source: 'a.png', path: 'first.webp', status: 'new' },
+      { ...row, source: 'b.png', status: 'no_code', outfit_code: '', expression_code: '' },
+    ],
+    counts: { new: 1, no_code: 1 }, missing: [],
+  };
+  qc.setQueryData(['works'], { works: [] });
+  vi.mocked(post).mockImplementation(async () => {
+    if (++previewCount !== 2) return plan;
+    return new Promise(resolve => { finishPreview = resolve; });
+  });
+  const edit = vi.fn();
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const button = (label: string) => [...host.querySelectorAll('button')].find((node) => node.textContent?.trim() === label)!;
+  const click = (node: HTMLElement) => act(async () => node.click());
+  try {
+    await act(async () => root.render(<QueryClientProvider client={qc}>
+      <DeployUpload scope={{ work: 'W001' }} close={() => {}} fail={vi.fn()} editCode={edit} />
+    </QueryClientProvider>));
+    await click(button(t('deploy.preview')));
+    await click(button(t('deploy.preview_again')));
+    await click(button(t('deploy.edit_outfit_code')));
+    expect(edit).toHaveBeenCalledOnce();
+    await act(async () => finishPreview(plan));
+    expect(button(t('deploy.upload_candidates', { n: 1, m: 0 })).disabled).toBe(true);
+    await click(button(t('deploy.preview_again')));
+    expect(button(t('deploy.upload_candidates', { n: 1, m: 0 })).disabled).toBe(false);
+  } finally {
+    await act(async () => root.unmount());
+    qc.clear();
+    host.remove();
+  }
+});

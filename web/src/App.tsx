@@ -1,3 +1,4 @@
+import type { DeployCodeTarget } from './imageTypes';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { lazy, Suspense, useCallback, useEffect, useState } from 'react';
 import { ApiError, get, patch, post, setConsentHandler, setUnauthorizedHandler } from './api';
@@ -79,7 +80,7 @@ export default function App() {
   );
 }
 
-type Page = { type: 'home' } | { type: 'works' } | { type: 'work'; id: string };
+type Page = { type: 'home' } | { type: 'works' } | { type: 'work'; id: string; deployCode?: DeployCodeTarget };
 
 function UnlockedWorkspace({ onLock, checkForUpdates }: { onLock: () => Promise<void>; checkForUpdates: boolean }) {
   const [page, setPage] = useState<Page>({ type: 'home' });
@@ -90,8 +91,8 @@ function UnlockedWorkspace({ onLock, checkForUpdates }: { onLock: () => Promise<
   useStartupUpdateCheck(checkForUpdates, help.setUpdateAvailable, help.openUpdate);
   useUpdateResult(help.openUpdate);
 
-  const openWork = async (id: string) => {
-    setPage({ type: 'work', id });
+  const openWork = async (id: string, deployCode?: DeployCodeTarget) => {
+    setPage({ type: 'work', id, deployCode });
     await patch('/api/ui-state', { last_work: id });
   };
   const lock = async () => {
@@ -111,7 +112,7 @@ function UnlockedWorkspace({ onLock, checkForUpdates }: { onLock: () => Promise<
         <Suspense fallback={<Loading />}>
           {page.type === 'home' && <StartScreen help={help} onOpenWorks={() => setPage({ type: 'works' })} onOpenTools={setToolsView} onLock={lock} />}
           {page.type === 'works' && <WorkSelect help={help} onOpen={openWork} onOpenTools={setToolsView} onBack={() => setPage({ type: 'home' })} onLock={lock} />}
-          {page.type === 'work' && <WorkWindow key={page.id} workId={page.id} help={help} active={!toolsOpen} onOpenTools={openExplorer} onLeave={() => setPage({ type: 'works' })} onLock={onLock} />}
+          {page.type === 'work' && <WorkWindow key={page.id} workId={page.id} help={help} initialDeployCode={page.deployCode} onOpenWork={openWork} active={!toolsOpen} onOpenTools={openExplorer} onLeave={() => setPage({ type: 'works' })} onLock={onLock} />}
         </Suspense>
       </div>
       {toolsOpen && (

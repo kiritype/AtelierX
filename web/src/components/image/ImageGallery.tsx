@@ -1,3 +1,4 @@
+import type { DeployCodeTarget } from '../../imageTypes';
 import { submitToolBatch } from '../../lib/toolBatches';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
@@ -102,13 +103,13 @@ const OPEN_ROUNDS = ['waiting_generation', 'pending_review', 'reviewing'];
 const REASONS = ['hands', 'face', 'outfit', 'composition', 'other'];
 
 // Image menu → Gallery: browse by work / character / outfit, review (pass adopts), regenerate, export adopted images.
-type GalleryProps = { workId: string; openLab: () => void; openTools: () => void; openReference?: (path: string) => void; characterId?: string; outfitId?: string };
+type GalleryProps = { workId: string; editDeployCode?: (workId: string, target: DeployCodeTarget) => void; openLab: () => void; openTools: () => void; openReference?: (path: string) => void; characterId?: string; outfitId?: string };
 
 export default function ImageGallery(props: GalleryProps) {
   return <GalleryContents key={props.workId} {...props} />;
 }
 
-function GalleryContents({ workId, openLab, openTools, openReference, characterId, outfitId }: GalleryProps) {
+function GalleryContents({ workId, editDeployCode, openLab, openTools, openReference, characterId, outfitId }: GalleryProps) {
   const qc = useQueryClient();
   const toast = useToast();
   const [fullLibrary, setFullLibrary] = useState(false);
@@ -638,7 +639,7 @@ function GalleryContents({ workId, openLab, openTools, openReference, characterI
         />
       )}
       {exporting && <DeploymentExport scope={exportScope} close={() => setExporting(false)} fail={fail} />}
-      {uploading && <DeployUpload scope={exportScope} close={() => setUploading(false)} fail={fail} />}
+      {uploading && <DeployUpload scope={exportScope} editCode={editDeployCode} close={() => setUploading(false)} fail={fail} />}
       {trashOpen && <TrashDialog close={() => setTrashOpen(false)} fail={fail} onChange={reload} />}
     </div>
   );
