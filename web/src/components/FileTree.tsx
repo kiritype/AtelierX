@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useRef, useState, type Dispatch, type SetStateAction } from 'react';
+import { useId, useRef, useState, type Dispatch, type SetStateAction } from 'react';
 import { ApiError, del, get, post, q } from '../api';
 import { t, tm } from '../i18n';
 import type { Tab, TreeEntry } from '../types';
@@ -11,7 +11,7 @@ import { ContextMenu, type MenuItem } from './ui';
 import { Icon, KindIcon } from './icons';
 
 
-type Pending = { parent: string; type: 'file' | 'folder' } | { rename: string } | null;
+type NameEdit = { parent: string; type: 'file' | 'folder' } | { rename: string };
 
 export default function FileTree({
   workId,
@@ -36,7 +36,9 @@ export default function FileTree({
   const toast = useToast();
   const tree = useQuery<TreeEntry[]>({ queryKey: ['tree', workId], queryFn: () => get(`/api/works/${workId}/tree`) });
   const [menu, setMenu] = useState<{ x: number; y: number; entry: TreeEntry | null } | null>(null);
-  const [pending, setPending] = useState<Pending>(null);
+  const [pending, setPending] = useState<(NameEdit & { editId: number }) | null>(null);
+  const nextEditId = useRef(0);
+  const editName = (edit: NameEdit) => setPending({ ...edit, editId: ++nextEditId.current });
   const [dragOver, setDragOver] = useState<string | null>(null);
   const [authoring, setAuthoring] = useState(false);
   const [renameText, setRenameText] = useState<string | null>(null);
@@ -63,25 +65,26 @@ export default function FileTree({
   async function submitPending(name: string) {
     const value = name.trim();
     const current = pending;
-    setPending(null);
-    if (!value || !current) return;
-    try {
-      if ('rename' in current) {
-        const parent = current.rename.includes('/') ? current.rename.slice(0, current.rename.lastIndexOf('/') + 1) : '';
-        const to = parent + value;
-        if (to === current.rename) return;
+    if (!current) return;
+    const close = () => setPending((active) => active === current ? null : active);
+    if (!value) {
+      close();
+      return;
+    }
+    if ('rename' in current) {
+      const to = join(parentOf(current.rename), value);
+      if (to !== current.rename) {
         await post(`/api/works/${workId}/move`, { from: current.rename, to });
         renamePath(current.rename, to);
-      } else if (current.type === 'folder') {
-        await post(`/api/works/${workId}/folder`, { path: join(current.parent, value) });
-      } else {
-        const item = await post(`/api/works/${workId}/file`, { path: join(current.parent, value) });
-        open({ type: 'item', path: item.path });
       }
-      refresh();
-    } catch (err) {
-      fail(err);
+    } else if (current.type === 'folder') {
+      await post(`/api/works/${workId}/folder`, { path: join(current.parent, value) });
+    } else {
+      const item = await post(`/api/works/${workId}/file`, { path: join(current.parent, value) });
+      open({ type: 'item', path: item.path });
     }
+    close();
+    refresh();
   }
 
   async function remove(entry: TreeEntry) {
@@ -119,13 +122,13 @@ export default function FileTree({
   const menuFor = (entry: TreeEntry | null): MenuItem[] => {
     const folder = entry ? (entry.type === 'folder' ? entry.path : parentOf(entry.path)) : '';
     return [
-      { label: t('tree.new_file'), run: () => setPending({ parent: folder, type: 'file' }) },
-      { label: t('tree.new_folder'), run: () => setPending({ parent: folder, type: 'folder' }) },
+      { label: t('tree.new_file'), run: () => editName({ parent: folder, type: 'file' }) },
+      { label: t('tree.new_folder'), run: () => editName({ parent: folder, type: 'folder' }) },
       { label: t('import.menu'), run: () => ((pickFolder.current = folder), picker.current?.click()) },
       ...(entry
         ? [
             null,
-            { label: t('tree.rename'), run: () => setPending({ rename: entry.path }) },
+            { label: t('tree.rename'), run: () => editName({ rename: entry.path }) },
             ...(entry.type === 'item' ? [{ label: t('rename.from_tree'), run: () => setRenameText(entry.name.replace(/.(md|jsx)$/, '')) }] : []),
             { label: t('tree.copy_path'), run: () => navigator.clipboard.writeText(entry.path) },
             null,
@@ -141,7 +144,7 @@ export default function FileTree({
       rows.push(
         <div key="__new" className="tree-row" style={{ paddingLeft: 8 + depth * 14 }}>
           <Icon name={pending.type === 'folder' ? 'folder' : 'file'} />
-          <NameInput onDone={submitPending} placeholder={pending.type === 'file' ? t('tree.file_hint') : ''} />
+          <NameInput key={pending.editId} onDone={submitPending} placeholder={pending.type === 'file' ? t('tree.file_hint') : ''} />
         </div>,
       );
     }
@@ -185,7 +188,7 @@ export default function FileTree({
             setMenu({ x: e.clientX, y: e.clientY, entry });
           }}
           onKeyDown={(e) => {
-            if (e.key === 'F2') setPending({ rename: entry.path });
+            if (e.key === 'F2') editName({ rename: entry.path });
             if (e.key === 'Enter' || e.key === ' ') {
               e.preventDefault();
               if (isFolder) setCollapsed((c) => ({ ...c, [entry.path]: !c[entry.path] }));
@@ -197,7 +200,7 @@ export default function FileTree({
           <span className="twisty">{isFolder && <Icon name={isCollapsed ? 'expand' : 'collapse'} size={14} />}</span>
           {isFolder ? <Icon name="folder" /> : entry.type === 'item' ? <KindIcon kind={entry.kind} /> : <Icon name="file" />}
           {renaming ? (
-            <NameInput initial={entry.name} onDone={submitPending} />
+            <NameInput key={pending.editId} initial={entry.name} onDone={submitPending} />
           ) : (
             <span className="grow" style={{ overflow: 'hidden', textOverflow: 'ellipsis' }}>
               {entry.name}
@@ -233,10 +236,10 @@ export default function FileTree({
         <button className="ghost icon-button" title={t('authoring.title')} aria-label={t('authoring.title')} onClick={() => setAuthoring(true)}>
           <Icon name="authoring" />
         </button>
-        <button className="ghost icon-button" title={t('tree.new_file')} aria-label={t('tree.new_file')} onClick={() => setPending({ parent: '', type: 'file' })}>
+        <button className="ghost icon-button" title={t('tree.new_file')} aria-label={t('tree.new_file')} onClick={() => editName({ parent: '', type: 'file' })}>
           <Icon name="newFile" />
         </button>
-        <button className="ghost icon-button" title={t('tree.new_folder')} aria-label={t('tree.new_folder')} onClick={() => setPending({ parent: '', type: 'folder' })}>
+        <button className="ghost icon-button" title={t('tree.new_folder')} aria-label={t('tree.new_folder')} onClick={() => editName({ parent: '', type: 'folder' })}>
           <Icon name="newFolder" />
         </button>
         <button className="ghost icon-button" title={t('tree.collapse_all')} aria-label={t('tree.collapse_all')} onClick={() => {
@@ -287,33 +290,51 @@ export default function FileTree({
   );
 }
 
-function NameInput({ initial = '', placeholder, onDone }: { initial?: string; placeholder?: string; onDone: (value: string) => void }) {
+function NameInput({ initial = '', placeholder, onDone }: { initial?: string; placeholder?: string; onDone: (value: string) => Promise<void> }) {
   const [value, setValue] = useState(initial);
-  const done = useRef(false);
-  const finish = (result: string) => {
-    if (done.current) return;
-    done.current = true;
-    onDone(result);
-  };
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const pending = useRef(false);
+  const errorId = useId();
+  async function finish(result: string) {
+    if (pending.current) return;
+    pending.current = true;
+    setBusy(true);
+    setError('');
+    try {
+      await onDone(result);
+    } catch (err) {
+      setError(err instanceof ApiError ? tm(err.msg) : String(err));
+      pending.current = false;
+      setBusy(false);
+    }
+  }
   return (
-    <input
-      autoFocus
-      className="grow"
-      value={value}
-      placeholder={placeholder}
-      onClick={(e) => e.stopPropagation()}
-      onChange={(e) => setValue(e.target.value)}
-      onKeyDown={(e) => {
-        e.stopPropagation();
-        if (e.key === 'Enter') finish(value);
-        if (e.key === 'Escape') finish('');
-      }}
-      onBlur={() => finish(value)}
-      onFocus={(e) => {
-        const dot = e.target.value.lastIndexOf('.');
-        e.target.setSelectionRange(0, dot > 0 ? dot : e.target.value.length);
-      }}
-    />
+    <div className="col grow">
+      <input
+        autoFocus
+        className="grow"
+        value={value}
+        placeholder={placeholder}
+        readOnly={busy}
+        aria-invalid={!!error}
+        aria-describedby={error ? errorId : undefined}
+        onClick={(e) => e.stopPropagation()}
+        onChange={(e) => { setValue(e.target.value); setError(''); }}
+        onKeyDown={(e) => {
+          e.stopPropagation();
+          if (e.nativeEvent.isComposing) return;
+          if (e.key === 'Enter') { e.preventDefault(); void finish(value); }
+          if (e.key === 'Escape') { e.preventDefault(); void finish(''); }
+        }}
+        onBlur={() => { if (!error) void finish(value); }}
+        onFocus={(e) => {
+          const dot = e.target.value.lastIndexOf('.');
+          e.target.setSelectionRange(0, dot > 0 ? dot : e.target.value.length);
+        }}
+      />
+      {error && <span id={errorId} className="error-text small" role="alert">{error}</span>}
+    </div>
   );
 }
 
