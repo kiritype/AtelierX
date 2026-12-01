@@ -98,7 +98,9 @@ class AdmissionMiddleware:
         guarded = (
             scope['type'] == 'http'
             and scope['path'].startswith('/api/')
-            and scope['path'] not in ('/api/update/apply', '/api/update/status', '/api/events')
+            and scope['path'] not in (
+                '/api/update/apply', '/api/update/status', '/api/update/check-status', '/api/events'
+            )
         )
         if not guarded:
             return await self.app(scope, receive, send)

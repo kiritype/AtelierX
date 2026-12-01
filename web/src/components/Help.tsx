@@ -4,7 +4,6 @@ import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import { ApiError, get, post } from '../api';
 import { t, tm } from '../i18n';
 import {
-  beginStartupUpdateCheck,
   updateResultKey,
   type UpdateSummary,
 } from '../lib/updateNotice';
@@ -27,6 +26,7 @@ type About = {
   desktop: boolean;
 };
 type Update = { current: string; latest: string; newer: boolean; url: string; published_at: string | null; notes: string };
+type CheckStatus = { status: 'unchecked' | 'checking' | 'latest' | 'available' | 'failed'; enabled: boolean; last_attempt?: number; last_success?: number; next_retry?: number; notice_pending?: boolean; manual_not_before?: number; error?: { key: string; text: string; values?: Record<string, unknown> }; result?: Update; available_version?: string };
 type HelpDialog = 'about' | 'shortcuts' | 'update' | 'notices' | null;
 type UpdateState = {
   state: 'idle' | 'checking' | 'downloading' | 'verifying' | 'extracting' | 'backing_up' | 'ready' | 'failed' | 'restarting';
@@ -186,13 +186,14 @@ function UpdateDialog({ onClose }: { onClose: () => void }) {
     syncBridge();
     return () => window.removeEventListener('pywebviewready', syncBridge);
   }, []);
-  const check = useQuery<Update>({ queryKey: ['update-check'], queryFn: () => get('/api/update-check'), retry: false, staleTime: 0, gcTime: 0 });
+  const check = useQuery<Update>({ queryKey: ['update-check'], queryFn: () => get('/api/update-check'), retry: false, staleTime: 0, gcTime: 0, refetchOnWindowFocus: false, refetchOnReconnect: false });
   const update = useQuery<UpdateState>({
     queryKey: ['update-status'],
     queryFn: () => get('/api/update/status'),
     refetchInterval: (q) => (PREPARING.includes(q.state.data?.state ?? '') || ['queued', 'running'].includes(q.state.data?.cleanup?.state ?? '') ? 700 : false),
   });
   const fail = (err: unknown) => toast({ text: err instanceof ApiError ? tm(err.msg) : String(err), tone: 'error' });
+  const status = useQuery<CheckStatus>({ queryKey: ['update-check-state'], queryFn: () => get('/api/update/check-status'), refetchInterval: 2000 });
   const u = update.data;
   async function start() {
     setStarting(true);
@@ -273,18 +274,26 @@ function UpdateDialog({ onClose }: { onClose: () => void }) {
       void apply(false);
     }
   }
-  const canUpdate = !!check.data?.newer && !!u?.packaged;
-  const canStart = canUpdate && (u?.state === 'idle' || u?.state === 'failed');
-  const actions = !check.data?.newer ? undefined : canUpdate ? (
-    u?.state === 'ready' ? (
-      canRestartHere ? <button className="primary" disabled={restarting} onClick={restart}>{t('update.restart')}</button> : undefined
-    ) : (
-      <button className="primary" disabled={!canStart || starting} onClick={start}>
-        {t('update.start')}
-      </button>
-    )
-  ) : (
-    <button className="primary" onClick={() => open(check.data!.url)}>{t('help.open_release')}</button>
+  const checkOnServer = status.data;
+  const lastSuccess = checkOnServer?.last_success ?? 0;
+  const failedHere = check.isError && lastSuccess <= check.errorUpdatedAt;
+  const manualResult = check.isSuccess && check.dataUpdatedAt >= (checkOnServer?.last_attempt ?? 0) ? check.data : undefined;
+  const newest = manualResult ?? checkOnServer?.result;
+  const checking = check.isFetching || checkOnServer?.status === 'checking';
+  const checkState = checking ? 'checking' :
+    failedHere || (checkOnServer?.status === 'failed' && !manualResult) ? 'failed' :
+    newest ? (newest.newer ? 'available' : 'latest') : 'unchecked';
+  const release = checkState === 'latest' || checkState === 'available' ? newest : undefined;
+  const previous = checkState === 'failed' ? status.data?.result : undefined;
+  const error = checkState === 'failed' ? (failedHere ? check.error : status.data?.error) : undefined;
+  const ready = u?.state === 'ready';
+  const canStart = !!release?.newer && !!u?.packaged && (u.state === 'idle' || u.state === 'failed');
+  const actions = ready ? (
+    canRestartHere ? <button className="primary" disabled={restarting} onClick={restart}>{t('update.restart')}</button> : undefined
+  ) : release?.newer && (
+    u?.packaged
+      ? <button className="primary" disabled={!canStart || starting} onClick={start}>{t('update.start')}</button>
+      : <button className="primary" onClick={() => open(release.url)}>{t('help.open_release')}</button>
   );
   if (drafts) return (
     <Dialog title={t('update.unsaved_title')} onClose={() => { if (!restarting) setDrafts(null); }} actions={
@@ -302,50 +311,64 @@ function UpdateDialog({ onClose }: { onClose: () => void }) {
   );
   return (
     <Dialog title={t('help.check_update')} onClose={() => { if (!restarting) onClose(); }} closeLabel={t('common.close')} actions={actions}>
-      {check.isLoading && <p className="faint">{t('help.checking')}</p>}
-      {u?.state === 'ready' && !canRestartHere && <p>{t('server.update.desktop_required')}</p>}
-      {check.error && <p className="error-text">{check.error instanceof ApiError ? tm(check.error.msg) : String(check.error)}</p>}
+      <p>{t('help.auto_check')}: {t(status.data?.enabled ? 'help.auto_on' : 'help.auto_off')}</p>
+      <p role="status">{t(`help.check_status.${checkState}`)}</p>
+      {status.data?.last_success && <p>{t('help.last_success')}: {new Date(status.data.last_success).toLocaleString()}</p>}
+      {status.data?.next_retry && <p>{t('help.next_retry')}: {new Date(status.data.next_retry).toLocaleString()}</p>}
+      {error && <p className="error-text" role="alert">{error instanceof ApiError ? tm(error.msg) : error instanceof Error ? error.message : tm(error)}</p>}
+      {previous && status.data?.last_success && <p>
+        {previous.newer
+          ? t('help.last_known_update', { version: previous.latest })
+          : t('help.last_known_latest', { version: previous.latest })}
+      </p>}
+      {status.data?.manual_not_before && status.data.manual_not_before > Date.now() &&
+        <p>{t('help.manual_not_before', { time: new Date(status.data.manual_not_before).toLocaleString() })}</p>}
+      <button type="button" disabled={checking || (status.data?.manual_not_before ?? 0) > Date.now()}
+        onClick={async () => { await check.refetch(); void status.refetch(); }}>{t('help.check_again')}</button>
+      {ready && !canRestartHere && <p>{t('server.update.desktop_required')}</p>}
       {u?.cleanup && u.cleanup.state !== 'done' && <p className="faint small">{t(`update.cleanup.${u.cleanup.state}`)}</p>}
-      {check.data && (
-        <div className="col">
-          <p>
-            {check.data.newer
-              ? t('help.update_available', { latest: check.data.latest, current: check.data.current })
-              : t('help.up_to_date', { current: check.data.current })}
-          </p>
-          {check.data.notes && (
-            <>
-              <h4>{t('help.release_notes', { version: check.data.latest })}</h4>
-              <pre className="update-notes">{check.data.notes}</pre>
-            </>
-          )}
-          {check.data.newer && !u?.packaged && <p className="faint small">{t('help.update_how')}</p>}
-          {canStart && (
-            <>
-              <p className="faint small">{t('update.about')}</p>
-              <label className="row" style={{ flexDirection: 'row' }}>
-                <input type="checkbox" checked={backup} disabled={starting} aria-describedby={backupNote}
-                  onChange={event => setBackup(event.target.checked)} />
-                {t('update.backup')}
-              </label>
-              <p id={backupNote} className="faint small">{t('update.backup_note')}</p>
-            </>
-          )}
-          {u && PREPARING.includes(u.state) && (
-            <p className="faint">
-              {t(`update.state.${u.state}`)}
-              {u.state === 'downloading' && ` ${downloadProgress(u.received, u.total)}`}
+      <div className="col">
+        {release && (
+          <>
+            <p>
+              {release.newer
+                ? t('help.update_available', { latest: release.latest, current: release.current })
+                : t('help.up_to_date', { current: release.current })}
             </p>
-          )}
-          {u?.state === 'ready' && (
-            <p>{u.backup
-              ? t('update.ready', { version: u.version ?? '', backup: u.backup })
-              : t('update.ready_without_backup', { version: u.version ?? '' })}</p>
-          )}
-          {u?.state === 'restarting' && <p>{t('update.restarting')}</p>}
-          {u?.state === 'failed' && u.error && <p className="error-text">{tm(u.error)}</p>}
-        </div>
-      )}
+            {release.notes && (
+              <>
+                <h4>{t('help.release_notes', { version: release.latest })}</h4>
+                <pre className="update-notes">{release.notes}</pre>
+              </>
+            )}
+            {release.newer && !u?.packaged && <p className="faint small">{t('help.update_how')}</p>}
+          </>
+        )}
+        {canStart && (
+          <>
+            <p className="faint small">{t('update.about')}</p>
+            <label className="row" style={{ flexDirection: 'row' }}>
+              <input type="checkbox" checked={backup} disabled={starting} aria-describedby={backupNote}
+                onChange={event => setBackup(event.target.checked)} />
+              {t('update.backup')}
+            </label>
+            <p id={backupNote} className="faint small">{t('update.backup_note')}</p>
+          </>
+        )}
+        {u && PREPARING.includes(u.state) && (
+          <p className="faint">
+            {t(`update.state.${u.state}`)}
+            {u.state === 'downloading' && ` ${downloadProgress(u.received, u.total)}`}
+          </p>
+        )}
+        {u?.state === 'ready' && (
+          <p>{u.backup
+            ? t('update.ready', { version: u.version ?? '', backup: u.backup })
+            : t('update.ready_without_backup', { version: u.version ?? '' })}</p>
+        )}
+        {u?.state === 'restarting' && <p>{t('update.restarting')}</p>}
+        {u?.state === 'failed' && u.error && <p className="error-text">{tm(u.error)}</p>}
+      </div>
     </Dialog>
   );
 }
@@ -386,44 +409,23 @@ function NoticesDialog({ onClose }: { onClose: () => void }) {
   );
 }
 
-// Checks at most once a day and stores notice state under the app root, across browser origins.
+// The server owns checks and retry scheduling; all screens observe the same persistent state.
 export function useStartupUpdateCheck(enabled: boolean, onAvailable: (available: boolean) => void, onOpenUpdate: () => void) {
   const toast = useToast();
   useEffect(() => {
     let active = true;
-    if (!enabled) {
-      onAvailable(false);
-      return () => { active = false; };
-    }
-    const showNotice = (result: UpdateSummary) => {
-      if (result.newer) {
-        toast({ text: t('help.update_available', { latest: result.latest, current: result.current }), action: { label: t('help.check_update'), run: onOpenUpdate } });
-      }
-    };
-    const check = beginStartupUpdateCheck(async () => {
-      const initial = await post<{ should_check: boolean; available_version: string | null; current_version: string }>('/api/update/notice/begin');
-      let summary: UpdateSummary;
-      if (!initial.should_check) {
-        summary = { current: initial.current_version, latest: initial.available_version ?? '', newer: !!initial.available_version };
-      } else {
-        try {
-          const result = await get<Update>('/api/update-check');
-          await post('/api/update/notice/result', { current: result.current, latest: result.latest, newer: result.newer });
-          summary = result;
-        } catch {
-          summary = { current: initial.current_version, latest: initial.available_version ?? '', newer: !!initial.available_version };
-        }
-      }
-      const consumed = await post<{ notice: UpdateSummary | null }>('/api/update/notice/consume');
-      return { summary, notice: consumed.notice };
-    });
-    check
-      .then(({ summary, notice }) => {
+    const refresh = async () => {
+      try {
+        const status = await get<CheckStatus>('/api/update/check-status');
         if (!active) return;
-        onAvailable(summary.newer);
-        if (notice) showNotice(notice);
-      })
-      .catch(() => undefined);
-    return () => { active = false; };
+        onAvailable(!!status.available_version);
+        if (!enabled || !status.notice_pending) return;
+        const { notice } = await post<{ notice: UpdateSummary | null }>('/api/update/notice/consume');
+        if (active && notice?.newer) toast({ text: t('help.update_available', { latest: notice.latest, current: notice.current }), action: { label: t('help.check_update'), run: onOpenUpdate } });
+      } catch { /* Network failures remain in the server-owned status. */ }
+    };
+    void refresh();
+    const timer = window.setInterval(() => { void refresh(); }, 5000);
+    return () => { active = false; window.clearInterval(timer); };
   }, [enabled, onAvailable, onOpenUpdate, toast]);
 }

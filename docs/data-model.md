@@ -1811,3 +1811,11 @@ history/
   의존 항목은 선택한 본 항목의 참조만 새 UUID로 바꾼다. 동일 내용은 건너뛰고 명시적으로 선택한 교체만 덮어쓴다.
 - 적용 직전 현재 내용과 이력의 리비전을 비교한다. 다른 창의 변경은 409로 거절하고, 쓰기 실패는 대상 파일·미리보기·이력을
   FileCheckpoint로 복원한다. 완료 후 모델 다운로드 실패나 창 닫기는 가져온 콘텐츠를 되돌리지 않는다.
+
+### 업데이트 확인 상태 (`state/update/notice.json`)
+
+마지막 시도 `last_attempt`와 성공 `last_success`는 UTC epoch 밀리초다. `status`는 unchecked/latest/available/failed이며 checking은 실행 중 요청에서 계산한다.
+`retries`는 자동 추가 시도 횟수(0~3), `next_retry`는 다음 재시도 시각, `server_not_before`는 서버가 허용하는 최초 시각이다.
+`result`와 `available_version`은 마지막 성공 결과를 보존하며 `error`는 메시지 키·문구·값이다. `retryable`은 일시 오류 여부다.
+기존 checked_at은 성공을 보장하지 않아 last_success로 이전하지 않는다. 기존 버전별 알림·설치 결과 중복 방지 필드는 유지한다.
+재시도 슬롯이 진행 중이었는지는 `retry_in_progress`로 기록한다. 재시작 뒤 같은 슬롯을 다시 시도하며 횟수를 두 번 세지 않는다. 자동 확인 설정은 config/settings.json의 기존 필드를 사용한다.
