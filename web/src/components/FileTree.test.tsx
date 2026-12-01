@@ -3,12 +3,12 @@ import { act, useState } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { get } from '../api';
+import { get, post } from '../api';
 import { t } from '../i18n';
 import type { TreeEntry } from '../types';
 import FileTree from './FileTree';
 
-vi.mock('../api', async (original) => ({ ...await original<typeof import('../api')>(), get: vi.fn() }));
+vi.mock('../api', async (original) => ({ ...await original<typeof import('../api')>(), get: vi.fn(), post: vi.fn() }));
 
 let host: HTMLDivElement;
 let root: Root;
@@ -67,4 +67,32 @@ it('collapses folders independently from the whole explorer and supports keyboar
   expect(collapsePanel?.getAttribute('aria-expanded')).toBe('true');
   await act(async () => collapsePanel!.click());
   expect(onCollapse).toHaveBeenCalledOnce();
+});
+
+
+it('keeps a conflicting name editable and ignores a second submission while saving', async () => {
+  const file = host.querySelectorAll<HTMLElement>('[role="treeitem"]')[1];
+  await act(async () => file.dispatchEvent(new KeyboardEvent('keydown', { key: 'F2', bubbles: true })));
+  const input = file.querySelector('input')!;
+  const type = async (value: string) => {
+    await act(async () => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+      input.dispatchEvent(new Event('input', { bubbles: true }));
+    });
+  };
+  const enter = () => input.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true }));
+  let fail: (error: Error) => void = () => {};
+  vi.mocked(post).mockImplementationOnce(() => new Promise((_, reject) => { fail = reject; }));
+  await type('taken.md');
+  await act(async () => { enter(); input.blur(); });
+  expect(post).toHaveBeenCalledTimes(1);
+  await act(async () => fail(new Error('Name already exists')));
+  expect(input.value).toBe('taken.md');
+  expect(file.querySelector('[role="alert"]')?.textContent).toContain('Name already exists');
+
+  vi.mocked(post).mockResolvedValueOnce({});
+  await type('available.md');
+  await act(async () => { enter(); });
+  expect(post).toHaveBeenLastCalledWith('/api/works/work/move', { from: 'People/character.md', to: 'People/available.md' });
+  expect(file.querySelector('input')).toBeNull();
 });
