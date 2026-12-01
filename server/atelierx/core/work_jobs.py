@@ -5,6 +5,7 @@ a draft for the review tab. The API only reads the request and returns the job. 
 """
 
 import asyncio
+import logging
 import threading
 from copy import deepcopy
 from functools import partial
@@ -12,7 +13,7 @@ from functools import partial
 from ..image import designs as image_designs
 from . import authoring, editor_tasks, exporter, guidelines, llm_tasks, review
 from .drafts import Drafts, mock_compress
-from .fsutil import read_json
+from .fsutil import read_json, write_json
 from .i18n import AppError, Msg
 from .jsx import call_text
 from .relations import Relations
@@ -64,7 +65,7 @@ class WorkJobs:
                 )
             )
             try:
-                return await asyncio.shield(writer)
+                result = await asyncio.shield(writer)
             except asyncio.CancelledError:
                 cancel.set()
                 # Cancelling to_thread does not stop its thread. Keep the job cancelling
@@ -79,6 +80,17 @@ class WorkJobs:
                     except exporter.ExportCancelled:
                         break
                 raise
+
+            try:
+                ui_path = self.paths.state / 'ui.json'
+                state = read_json(ui_path, {})
+                state.setdefault('works', {}).setdefault(work.id, {})['last_export_target'] = data['target']
+                write_json(ui_path, state)
+            except (OSError, ValueError, AttributeError, TypeError):
+                logging.getLogger(__name__).warning(
+                    'Could not remember the last export folder', exc_info=True
+                )
+            return result
 
         return self.jobs.submit('export', f'{work.name} 내보내기', runner, work_id=work.id)
 

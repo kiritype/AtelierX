@@ -86,6 +86,25 @@ def test_sample_snapshot_export(unlocked, tmp_path):
     assert table.startswith('| 경로 | ID | 이름 |')
     assert '| 인물/리나.md |' in table
 
+    def remembered():
+        return c.get('/api/ui-state').json()['works'][wid]['last_export_target']
+
+    assert remembered() == str(target)
+    other = c.post('/api/works', json={'name': '다른 작품'}).json()['id']
+    assert 'last_export_target' not in c.get('/api/ui-state').json()['works'].get(other, {})
+
+    nonempty = tmp_path.parent / f'{tmp_path.name}-existing'
+    nonempty.mkdir()
+    (nonempty / 'keep.txt').write_text('keep', encoding='utf-8')
+    job = c.post(f'/api/works/{wid}/export', json={'target': str(nonempty)}).json()
+    for _ in range(50):
+        status = next(j for j in c.get('/api/jobs').json() if j['id'] == job['id'])['status']
+        if status in ('done', 'failed'):
+            break
+        time.sleep(0.05)
+    assert status == 'failed'
+    assert remembered() == str(target)
+
 
 def test_sample_hashes_refreshed(unlocked):
     c = unlocked
