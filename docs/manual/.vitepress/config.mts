@@ -44,7 +44,10 @@ export default defineConfig({
       { text: '다운로드', link: 'https://github.com/kiritype/AtelierX/releases/latest' },
     ],
     sidebar,
-    socialLinks: [{ icon: 'github', link: 'https://github.com/kiritype/AtelierX' }],
+    socialLinks: [
+      { icon: 'github', link: 'https://github.com/kiritype/AtelierX' },
+      { icon: 'discord', link: 'https://discord.gg/WVBzAu3FET', ariaLabel: 'AtelierX Discord 커뮤니티' },
+    ],
     footer: { message: `AtelierX ${version} 기준 설명서 · MIT License · 방문 통계는 쿠키 없이 수집합니다(Cloudflare Web Analytics)`, copyright: '© 2026 kiritype' },
     search: { provider: 'local', options: { locales: { root: { translations: {
       button: { buttonText: '검색', buttonAriaLabel: '설명서 검색' },
