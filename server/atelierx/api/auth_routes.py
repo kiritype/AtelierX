@@ -5,7 +5,7 @@ import asyncio
 from starlette.routing import Route
 
 from ..core.i18n import AppError, Msg
-from ..core.vault import MIN_PASSWORD
+from ..core.vault import MIN_PASSWORD, check_password
 from .common import body, ok, st
 
 
@@ -72,8 +72,12 @@ async def auth_reset(request):
     data = await body(request)
     if data.get('confirm') != 'RESET':
         raise AppError(Msg('server.auth.reset_confirm', 'Type RESET to confirm.'))
+    password = data.get('password', '')
+    check_password(password)
     s = st(request)
-    s.vault.reset(data.get('password', ''))
+    # Remove remote grants before the vault is unlocked with the replacement password.
+    s.mcp.reset()
+    s.vault.reset(password)
     s.sessions.clear()
     s.password_change_suggested = False
     return _session_response(request, {'ok': True})

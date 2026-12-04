@@ -118,6 +118,7 @@ Windows 10/11 x64, Microsoft Edge WebView2 Runtime, .NET Framework 4.8이 필요
 | [Google Vertex AI](https://cloud.google.com/vertex-ai) | 외부 LLM 연결 프리셋 |
 | [OpenRouter](https://openrouter.ai/) | 외부 LLM 연결 프리셋 |
 | [DeepSeek](https://www.deepseek.com/) | 외부 LLM 연결 프리셋 |
+| [MCP Python SDK](https://github.com/modelcontextprotocol/python-sdk) | 외부 AI에 작품 조회용 MCP 서버 제공 |
 | [Cloudflare R2](https://www.cloudflare.com/developer-platform/products/r2/) | 채택 이미지 배포 |
 | [Civitai](https://civitai.com/) | 모델 검색과 다운로드 |
 | [Hugging Face](https://huggingface.co/) | 모델·가중치 배포처 |
@@ -128,7 +129,7 @@ Windows 10/11 x64, Microsoft Edge WebView2 Runtime, .NET Framework 4.8이 필요
 | 구분 | 구성 요소 |
 | --- | --- |
 | 런타임 및 GUI | CPython · Microsoft.Web.WebView2 SDK |
-| Python 패키징 환경 ([고정 목록](packaging/requirements-windows.txt)) | `altgraph`, `anyio`, `bottle`, `certifi`, `cffi`<br>`click`, `clr-loader`, `cryptography`, `h11`, `httpcore`<br>`httpx`, `idna`, `packaging`, `pefile`, `pillow`<br>`proxy-tools`, `pycparser`, `pyinstaller`, `pyinstaller-hooks-contrib`, `pythonnet`<br>`pywebview`, `pywin32-ctypes`, `ruamel-yaml`, `setuptools`, `starlette`<br>`typing-extensions`, `uvicorn`, `watchfiles` |
+| Python 패키징 환경 ([고정 목록](packaging/requirements-windows.txt)) | `altgraph`, `annotated-types`, `anyio`, `attrs`, `bottle`, `certifi`, `cffi`<br>`click`, `clr-loader`, `cryptography`, `h11`, `httpcore`, `httpx`, `httpx-sse`<br>`idna`, `jsonschema`, `jsonschema-specifications`, `mcp`, `packaging`, `pefile`, `pillow`<br>`proxy-tools`, `pycparser`, `pydantic`, `pydantic-core`, `pydantic-settings`, `pyinstaller`, `pyinstaller-hooks-contrib`<br>`pyjwt`, `python-dotenv`, `python-multipart`, `pythonnet`, `pywebview`, `pywin32`, `pywin32-ctypes`<br>`referencing`, `rpds-py`, `ruamel-yaml`, `setuptools`, `sse-starlette`, `starlette`, `typing-extensions`<br>`typing-inspection`, `uvicorn`, `watchfiles` |
 | 웹 화면 실행 의존성 ([잠금 파일](web/package-lock.json)) | `@codemirror/autocomplete`, `@codemirror/commands`, `@codemirror/lang-css`, `@codemirror/lang-html`, `@codemirror/lang-javascript`<br>`@codemirror/lang-markdown`, `@codemirror/language`, `@codemirror/lint`, `@codemirror/state`, `@codemirror/view`<br>`@jridgewell/gen-mapping`, `@jridgewell/resolve-uri`, `@jridgewell/sourcemap-codec`, `@jridgewell/trace-mapping`, `@lezer/common`<br>`@lezer/css`, `@lezer/highlight`, `@lezer/html`, `@lezer/javascript`, `@lezer/lr`<br>`@lezer/markdown`, `@marijn/find-cluster-break`, `@tanstack/query-core`, `@tanstack/react-query`, `@types/d3-color`<br>`@types/d3-drag`, `@types/d3-interpolate`, `@types/d3-selection`, `@types/d3-transition`, `@types/d3-zoom`<br>`@types/react`, `@types/react-dom`, `@xyflow/react`, `@xyflow/system`, `any-promise`<br>`classcat`, `commander`, `crelt`, `csstype`, `d3-color`<br>`d3-dispatch`, `d3-drag`, `d3-ease`, `d3-interpolate`, `d3-selection`<br>`d3-timer`, `d3-transition`, `d3-zoom`, `fdir`, `lines-and-columns`<br>`lucide-react`, `marked`, `mz`, `object-assign`, `picomatch`<br>`pirates`, `pretendard`, `react`, `react-dom`, `scheduler`<br>`style-mod`, `sucrase`, `thenify`, `thenify-all`, `tinyglobby`<br>`ts-interface-checker`, `use-sync-external-store`, `w3c-keyname`, `zustand` |
 
 Windows 배포 ZIP의 `THIRD_PARTY_NOTICES.md`와 `THIRD_PARTY_NOTICES.en.md`에서 실제 빌드 환경의 버전, 라이선스 메타데이터와 라이선스 원문 위치를 확인할 수 있습니다.

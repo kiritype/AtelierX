@@ -60,15 +60,14 @@ def _broken_references(doc, items, enabled):
     return issues
 
 
-def run(work, effective):
-    """Return issues for the whole work. ``effective`` is the preset result from ``Presets.effective``."""
+def run(work, effective, *, items=None, include_reference_data=True):
+    """Check saved items against the effective platform rules and optional reference data."""
     doc = work.doc()
     values = effective['values']
     limits = values.get('limits', {})
     issues = []
-    items = []
-    for path in work.item_paths():
-        items.append(work.read_item(path))
+    if items is None:
+        items = [work.read_item(path) for path in work.item_paths()]
 
     enabled = [i for i in items if i['kind'] != 'note' and i['meta'].get('enabled', True)]
 
@@ -199,6 +198,7 @@ def run(work, effective):
                                 )
                             )
     issues.extend(_broken_references(doc, items, enabled))
-    issues.extend(Relations(work).issues())
-    issues.extend(Glossary(work).issues([i for i in items if i['kind'] != 'note']))
+    if include_reference_data:
+        issues.extend(Relations(work).issues())
+        issues.extend(Glossary(work).issues([i for i in items if i['kind'] != 'note']))
     return issues

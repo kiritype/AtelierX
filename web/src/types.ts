@@ -11,6 +11,11 @@ export type GeneralSettings = {
   snapshot_interval_minutes: number;
 };
 
+export type McpConfig = { public_url: string; enabled: boolean };
+export type McpAccess = { id: string; work_id: string; work_name: string; client_name: string };
+export type McpSettingsState = McpConfig & { local_origin: string; access: McpAccess[] };
+export type McpApproval = { id: string; code: string };
+
 export type Kind = 'main' | 'start' | 'lorebook' | 'character' | 'jsx' | 'note';
 
 export const KINDS: Kind[] = ['main', 'start', 'lorebook', 'character', 'jsx', 'note'];

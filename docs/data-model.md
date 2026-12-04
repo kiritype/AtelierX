@@ -72,6 +72,7 @@
 │   └── samples/                  샘플 작품 (읽기 전용 원본. "샘플 작품"은 복사본을 data/works/에 만든다)
 ├── config/
 │   ├── settings.json             화면 언어, 테마, 창 상태, 기본 플랫폼 프리셋, LoRA 폴더, 이미지 생성·학습 연결
+│   ├── mcp.json                  외부 MCP 연결 설정과 작품별 권한
 │   └── vault.json                금고: API 키 등 인증 정보 (마스터 비밀번호로 암호화)
 ├── state/                        작업 대기열, GPU 상태, 화면 상태 (작품 데이터가 아니다)
 ├── data/                         데이터 루트 (아래 "데이터 루트")
@@ -83,6 +84,7 @@
 |---|---|---|
 | 프로그램 | `app/` | 업데이트는 `app/`만 교체하고 나머지는 건드리지 않는다 |
 | 앱 설정 | `config/settings.json` | 경로는 앱 폴더 기준 상대 경로로 적는다(앱 폴더를 옮겨도 유지) |
+| 외부 MCP 연결 | `config/mcp.json` | 공개 URL, 사용 여부, 연결별 작품 읽기 권한 |
 | 금고 | `config/vault.json` | API 키 등 인증 정보. 마스터 비밀번호로 암호화하며 OS에 의존하지 않는다([금고](#금고)). `data/`와 분리해 두어 데이터만 공유할 때 키가 섞이지 않게 한다 |
 | 앱 상태 | `state/` | 작업 대기열(`queue.json`), GPU 상태, 화면 상태(`ui.json`: 마지막 작품, 열린 탭, 패널 너비, 작품별로 고른 페르소나 `persona_by_work`, 작품별 마지막 내보내기 경로 `works[작품 ID].last_export_target`). 지워도 작품 데이터에는 영향이 없다 |
 | 데이터 루트 | `data/` | 개발 중에는 저장소의 `data/`(git 제외) |
@@ -114,6 +116,15 @@
   이어서 받는다.
 - 이전 이름은 읽을 때 바꿔 본다: 이미지 대기열의 `completed` → `done`, LoRA 학습의 `waiting_gpu` → `queued`(+`phase`),
   `preprocessing`·`training` → `running`(+`phase`).
+
+## 외부 MCP 연결
+
+위치: `config/mcp.json`
+
+- `schema_version`은 `1`이다. `public_url`은 `/mcp`로 끝나는 공개 HTTPS URL이고 `enabled`는 연결 사용 여부다.
+- `access`는 연결 ID를 키로 하는 객체다. 각 연결에 서비스 이름(`client_name`), 작품 코드와 표시 이름(`work_id`, `work_name`), 승인 당시 작품 디렉터리의 파일 시스템 식별 정보와 작품 생성 시각(`identity`)을 저장한다. 작품 복사본이나 같은 코드로 새로 만든 작품에는 별도 승인이 필요하다.
+- `pairing`, `authorization_code`, `access_token`, `refresh_token`은 SHA-256 해시로 저장한다. 각 필드의 `_until` 값은 유닉스 초 단위 만료 시각이다. `challenge`는 교환이 끝날 때까지 저장하는 PKCE 값이다.
+- 공개 URL을 바꾸거나 앱 인증을 초기화할 때 연결 권한을 지운다. 잠금 상태에서는 외부 호출과 토큰 교환을 거절한다.
 
 ## 금고
 

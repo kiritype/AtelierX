@@ -10,6 +10,12 @@ texts with the package, and review any entries that report missing metadata or l
 For the component list, see the English README in the source repository. Versions and license text locations for a
 specific Windows ZIP are recorded in the generated inventory that accompanies the package.
 
+## MCP Python SDK
+
+- Source: [MCP Python SDK v1.30.0](https://github.com/modelcontextprotocol/python-sdk/tree/v1.30.0)
+- License: [MIT](https://github.com/modelcontextprotocol/python-sdk/blob/v1.30.0/LICENSE)
+- Provides AtelierX’s remote MCP transport. The Windows ZIP includes the Python distribution’s license information and text.
+
 ## Danbooru tag list
 
 - File: `defaults/tags/danbooru.csv`

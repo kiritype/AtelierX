@@ -6,6 +6,12 @@
 `tools/collect_licenses.py`는 Windows 패키징에 쓰인 Python 배포판과 잠금 파일에 기록된 프런트엔드 실행 의존성의 라이선스 정보를 수집합니다.
 배포 ZIP에는 생성된 목록과 수집한 라이선스 원문을 함께 넣습니다. 메타데이터나 원문이 누락된 항목은 배포 전에 확인합니다.
 
+## MCP Python SDK
+
+- 출처: [MCP Python SDK v1.30.0](https://github.com/modelcontextprotocol/python-sdk/tree/v1.30.0)
+- 라이선스: [MIT](https://github.com/modelcontextprotocol/python-sdk/blob/v1.30.0/LICENSE)
+- AtelierX의 원격 MCP 통신에 사용합니다. Windows 배포 ZIP에 Python 배포판의 라이선스 정보와 원문을 포함합니다.
+
 ## Danbooru 태그 목록
 
 - 파일: `defaults/tags/danbooru.csv`

@@ -7,6 +7,7 @@ import DeploySettings from './DeploySettings';
 import ImageSettings from './ImageSettings';
 import InstallSettings from './InstallSettings';
 import LlmSettings from './LlmSettings';
+import McpSettings from './McpSettings';
 import GuidelineSettings from './GuidelineSettings';
 import { AboutContent, useHelp } from './Help';
 import type { MenuAction } from './MenuBar';
@@ -14,8 +15,8 @@ import { useToast } from './Toasts';
 import { useUnsaved } from './Unsaved';
 import { SettingsPackages } from './Packages';
 
-type Section = 'general' | 'presets' | 'llm' | 'vault' | 'guidelines' | 'image' | 'deploy' | 'install' | 'packages' | 'about';
-const SECTIONS: Section[] = ['general', 'presets', 'llm', 'vault', 'guidelines', 'image', 'deploy', 'install', 'packages', 'about'];
+type Section = 'general' | 'presets' | 'llm' | 'mcp' | 'vault' | 'guidelines' | 'image' | 'deploy' | 'install' | 'packages' | 'about';
+const SECTIONS: Section[] = ['general', 'presets', 'llm', 'mcp', 'vault', 'guidelines', 'image', 'deploy', 'install', 'packages', 'about'];
 
 export default function AppSettings({ request }: { request?: { section: string; at: number } }) {
   const [section, setSection] = useState<Section>('general');
@@ -34,6 +35,7 @@ export default function AppSettings({ request }: { request?: { section: string; 
     general: <General />,
     presets: <Presets />,
     llm: <LlmSettings />,
+    mcp: <McpSettings />,
     vault: <VaultSection />,
     guidelines: <GuidelineSettings />,
     image: <ImageSettings />,

@@ -49,7 +49,7 @@ def _open(key, box):
     return AESGCM(key).decrypt(_unb64(box['nonce']), _unb64(box['data']), None)
 
 
-def _check_password(password):
+def check_password(password):
     if not isinstance(password, str) or len(password) < MIN_PASSWORD:
         raise AppError(
             Msg(
@@ -86,7 +86,7 @@ class Vault:
     def setup(self, password):
         if self.initialized:
             raise AppError(Msg('server.vault.already_set_up', 'The vault is already set up.'), 409)
-        _check_password(password)
+        check_password(password)
         self._dek, self._secrets = os.urandom(32), {}
         self._write(password)
 
@@ -105,11 +105,11 @@ class Vault:
 
     def change_password(self, old, new):
         self.unlock(old)
-        _check_password(new)
+        check_password(new)
         self._write(new)
 
     def reset(self, password):
-        _check_password(password)
+        check_password(password)
         self.path.unlink(missing_ok=True)
         self.lock()
         self.setup(password)

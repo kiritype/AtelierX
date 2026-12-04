@@ -1,4 +1,4 @@
-"""HTTP API (Starlette). Every route except /api/auth/* needs a session (architecture: 인증과 세션)."""
+"""Starlette API with local app sessions and a dedicated OAuth-protected MCP endpoint."""
 
 import asyncio
 import contextlib
@@ -21,6 +21,7 @@ from ..core.fsutil import read_json, sha256_text, write_json
 from ..core.i18n import AppError, Msg
 from ..core.jobs import Jobs
 from ..core.llm import LlmGate, Providers
+from ..core.mcp_auth import McpAccess
 from ..core.packages import Packages
 from ..core.presets import Presets
 from ..core.settings import Settings
@@ -45,6 +46,7 @@ from . import (
     jobs_routes,
     llm_routes,
     lora_routes,
+    mcp_routes,
     package_routes,
     settings_routes,
     tool_routes,
@@ -68,6 +70,7 @@ class State:
         self.password_change_suggested = False
         self.settings = Settings(paths.settings_file)
         self.works = WorkStore(paths)
+        self.mcp = McpAccess(paths.config / 'mcp.json', self.works, lambda: self.vault.unlocked)
         self.presets = Presets(paths)
         self.events = Events()
         self.jobs = Jobs(self.events)
@@ -110,10 +113,21 @@ class State:
 # --- middleware ------------------------------------------------------------------------------------------------
 class Guard(BaseHTTPMiddleware):
     async def dispatch(self, request, call_next):
-        # Only the local app's addresses may name this server, including static pages.
+        path = request.url.path
+        if path in mcp_routes.PUBLIC_PATHS:
+            access = st(request).mcp
+            if not access.accepts_host(request.headers.get('host', '')):
+                return JSONResponse({'error': 'MCP endpoint unavailable'}, status_code=404)
+            origin = request.headers.get('origin')
+            issuer = access.public_url.removesuffix('/mcp')
+            if origin and origin not in {issuer, issuer.removesuffix(':443')}:
+                return JSONResponse({'error': 'Invalid origin'}, status_code=403)
+            response = await call_next(request)
+            response.headers['Cache-Control'] = 'no-store'
+            return response
+        # The public tunnel's hostname is accepted only for the MCP routes above.
         if request.url.hostname not in ('127.0.0.1', 'localhost', '::1'):
             return JSONResponse({'error': 'Invalid host'}, status_code=400)
-        path = request.url.path
         if path.startswith('/api/'):
             if _unsafe_api_path(request.scope['path']):
                 return JSONResponse(
@@ -193,7 +207,10 @@ def spa(web_dir: Path):
 
 
 def build_app(paths, dev=False, kdf=None, desktop=False):
+    state = State(paths, dev=dev, kdf=kdf, desktop=desktop)
+    mcp_transport = mcp_routes.McpTransport(state)
     routes = [
+        *mcp_routes.routes(mcp_transport, state.mcp),
         *auth_routes.routes(),
         *about_routes.routes(),
         *settings_routes.routes(),
@@ -218,7 +235,6 @@ def build_app(paths, dev=False, kdf=None, desktop=False):
     if (paths.root / 'manual' / 'index.html').is_file():
         routes.append(Mount('/manual', StaticFiles(directory=paths.root / 'manual', html=True)))
     routes.append(Route('/{rest:path}', spa(paths.web)))
-    state = State(paths, dev=dev, kdf=kdf, desktop=desktop)
 
     @contextlib.asynccontextmanager
     async def lifespan(_app):
@@ -228,7 +244,8 @@ def build_app(paths, dev=False, kdf=None, desktop=False):
             state.update_notices.run(lambda: state.settings.load().get('update_check_on_start', False))
         )
         try:
-            yield
+            async with mcp_transport.run():
+                yield
         finally:
             update_checks.cancel()
             with contextlib.suppress(asyncio.CancelledError):

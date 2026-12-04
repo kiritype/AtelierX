@@ -27,16 +27,9 @@ def substitute(text, user_name, char_name):
     return text
 
 
-def assemble(work, effective, history, message, persona=None):
-    """Pick lorebook items for the next turn and build the system context.
-
-    ``history`` is a list of ``{'role': 'user'|'assistant', 'text': …}``; ``message`` is the new user text.
-    """
+def select_lorebook(enabled, effective, history, message):
+    """Apply the platform preset to active lorebook and character items."""
     lore = effective['values']['lorebook']
-    doc = work.doc()
-    items = [work.read_item(p) for p in work.item_paths()]
-    enabled = [i for i in items if i['meta'].get('enabled', True) and i['kind'] != 'note']
-    mains = [i for i in enabled if i['kind'] == 'main']
     scan_roles = lore.get('scan', {}).get('roles', ['user', 'assistant'])
     turns = [*history, {'role': 'user', 'text': message}]
     window = [t['text'] for t in turns if t['role'] in scan_roles][
@@ -64,11 +57,28 @@ def assemble(work, effective, history, message, persona=None):
         size = measure(entry['item']['body'], effective['values'].get('count'))[0]
         if (budget and used + size > budget) or (max_active and len(kept) >= max_active):
             skipped.append(
-                {**_brief(entry), 'why': 'budget' if budget and used + size > budget else 'max_active'}
+                {
+                    **lorebook_brief(entry),
+                    'why': 'budget' if budget and used + size > budget else 'max_active',
+                }
             )
             continue
         used += size
         kept.append(entry)
+
+    return kept, skipped, used
+
+
+def assemble(work, effective, history, message, persona=None):
+    """Pick lorebook items for the next turn and build the system context.
+
+    ``history`` is a list of ``{'role': 'user'|'assistant', 'text': …}``; ``message`` is the new user text.
+    """
+    doc = work.doc()
+    items = [work.read_item(p) for p in work.item_paths()]
+    enabled = [i for i in items if i['meta'].get('enabled', True) and i['kind'] != 'note']
+    mains = [i for i in enabled if i['kind'] == 'main']
+    kept, skipped, used = select_lorebook(enabled, effective, history, message)
 
     char_name = None
     if doc.get('char'):
@@ -91,7 +101,7 @@ def assemble(work, effective, history, message, persona=None):
     system = substitute('\n\n'.join(parts), user_name, char_name)
     return {
         'main': mains[0]['path'] if mains else None,
-        'picked': [_brief(e) for e in kept],
+        'picked': [lorebook_brief(e) for e in kept],
         'skipped': skipped,
         'lorebook_size': used,
         'system': system,
@@ -124,7 +134,7 @@ def _component(work, item, rule=None):
     return {'path': item['path'], 'id': item_id, 'name': item['name'], 'props': props}
 
 
-def _brief(entry):
+def lorebook_brief(entry):
     item = entry['item']
     return {
         'path': item['path'],

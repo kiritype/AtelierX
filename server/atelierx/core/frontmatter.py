@@ -5,6 +5,7 @@ comment (``/*---`` … ``---*/``). Key order and unknown keys survive a round tr
 """
 
 import io
+from threading import Lock
 
 from ruamel.yaml import YAML
 from ruamel.yaml.comments import CommentedMap
@@ -13,6 +14,7 @@ _yaml = YAML(typ='rt')
 _yaml.default_flow_style = None
 _yaml.width = 4096
 _yaml.preserve_quotes = True
+_yaml_lock = Lock()
 
 HEADS = {
     '.md': ('---\n', '\n---\n'),
@@ -35,7 +37,8 @@ def split(text, suffix):
         raise MetaError('metadata head is not closed')
     raw = text[len(start) : stop]
     try:
-        meta = _yaml.load(raw) if raw.strip() else CommentedMap()
+        with _yaml_lock:
+            meta = _yaml.load(raw) if raw.strip() else CommentedMap()
     except Exception as error:  # ruamel raises several error types
         raise MetaError(str(error)) from error
     if not isinstance(meta, dict):
@@ -65,7 +68,8 @@ def join(meta, body, suffix):
     if not isinstance(meta, CommentedMap):
         meta = CommentedMap(meta)
     stream = io.StringIO()
-    _yaml.dump(_flow_lists(meta), stream)
+    with _yaml_lock:
+        _yaml.dump(_flow_lists(meta), stream)
     head = stream.getvalue().rstrip('\n')
     return f'{start}{head}{end}{body}'
 

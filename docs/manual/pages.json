@@ -13,7 +13,7 @@
     {
       "text": "AI로 쓰기와 대화 테스트",
       "folder": "guide",
-      "pages": ["connections", "agent", "ai-tools", "guidelines", "chat-test"]
+      "pages": ["connections", "mcp", "agent", "ai-tools", "guidelines", "chat-test"]
     },
     {
       "text": "이미지 준비와 재료",
