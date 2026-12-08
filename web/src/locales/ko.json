@@ -1,4 +1,7 @@
 {
+  "scene.scope_work": "작품 폴더",
+  "scene.scope_global": "전역 폴더",
+  "scene.no_folders": "폴더 없음",
   "scene.new": "새 장면",
   "scene.copy_name": "{name} 복사본",
   "scene.back_to_list": "장면 목록으로",

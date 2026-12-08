@@ -1,4 +1,7 @@
 {
+  "scene.scope_work": "Work folders",
+  "scene.scope_global": "Global folders",
+  "scene.no_folders": "No folders yet",
   "scene.new": "New scene",
   "scene.copy_name": "{name} copy",
   "scene.back_to_list": "Back to scenes",

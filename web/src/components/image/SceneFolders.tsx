@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useId, useState } from 'react';
+import { useId, useState, type ReactNode } from 'react';
 import { ApiError, del, put } from '../../api';
 import { t, tm } from '../../i18n';
 import type { LibraryScope, SceneFolder } from '../../lib/scenes';
@@ -14,12 +14,11 @@ export function SceneFolderSelect({ folders, items, value, onChange }: {
   value: string;
   onChange: (id: string) => void;
 }) {
-  const counts = new Map<string, number>();
-  for (const item of items) counts.set(item.folder ?? '', (counts.get(item.folder ?? '') ?? 0) + 1);
+  const counts = countByFolder(items);
   return <label className="col">{t('scene.folders')}
     <select value={value} onChange={(event) => onChange(event.target.value)}>
       <option value="">{t('scene.all')} ({items.length})</option>
-      <option value="unfiled">{t('scene.unfiled')} ({counts.get('') ?? 0})</option>
+      <option value="unfiled">{t('scene.unfiled')} ({counts.get(UNFILED) ?? 0})</option>
       {folders.map((folder) => <option key={folder.id} value={folder.id}>
         {folder.name} · {t('lib.scope.' + folder.scope)} ({counts.get(folder.id) ?? 0})
       </option>)}
@@ -28,9 +27,19 @@ export function SceneFolderSelect({ folders, items, value, onChange }: {
 }
 
 const UNFILED = 'unfiled';
+const FOLDER_SCOPES: LibraryScope[] = ['work', 'global'];
+
+function countByFolder(items: { folder?: string }[]) {
+  const counts = new Map<string, number>();
+  for (const item of items) {
+    const id = item.folder ?? UNFILED;
+    counts.set(id, (counts.get(id) ?? 0) + 1);
+  }
+  return counts;
+}
 
 export default function SceneFolders<T extends Entry>({
-  workId, folders, folderId, items, checked, visibleIds, exportUrl, clearSelection, canDiscard, onFolder, onMove,
+  workId, folders, folderId, items, checked, visibleIds, exportUrl, clearSelection, canDiscard, onFolder, onMove, children,
 }: {
   workId: string;
   folders: SceneFolder[];
@@ -43,6 +52,7 @@ export default function SceneFolders<T extends Entry>({
   canDiscard: () => boolean;
   onFolder: (id: string, resetFilters?: boolean) => void;
   onMove: (items: Record<string, T>) => void;
+  children: (selectionTools?: ReactNode) => ReactNode;
 }) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -51,6 +61,8 @@ export default function SceneFolders<T extends Entry>({
   const [destination, setDestination] = useState('');
   const [folderDraft, setFolderDraft] = useState<{ name: string; scope: LibraryScope; original?: SceneFolder }>();
   const [removing, setRemoving] = useState<SceneFolder>();
+  const [collapsed, setCollapsed] = useState<LibraryScope[]>([]);
+  const counts = countByFolder(items);
   const checkedIds = new Set(checked);
   const checkedItems = items.filter((item) => checkedIds.has(item.id));
   const hiddenCount = checkedItems.filter((item) => !visibleIds.has(item.id)).length;
@@ -67,8 +79,10 @@ export default function SceneFolders<T extends Entry>({
     toast({ text: error instanceof ApiError ? tm(error.msg) : String(error), tone: 'error' });
   }
 
-  function chooseFolder(id: string, resetFilters = false) {
+  function chooseFolder(id: string, resetFilters = false, revealScope?: LibraryScope) {
     setDestination('');
+    const scope = revealScope ?? folders.find((folder) => folder.id === id)?.scope;
+    if (scope) setCollapsed((scopes) => scopes.filter((value) => value !== scope));
     onFolder(id, resetFilters);
   }
 
@@ -82,7 +96,7 @@ export default function SceneFolders<T extends Entry>({
         work: workId, scope, name: name.trim(), id: original?.id, revision: original?.revision,
       });
       qc.setQueryData(queryKey, result.folders);
-      if (!original) chooseFolder(result.id);
+      if (!original) chooseFolder(result.id, false, scope);
       setFolderDraft(undefined);
     } catch (error) {
       fail(error);
@@ -129,16 +143,21 @@ export default function SceneFolders<T extends Entry>({
     }
   }
 
-  return <div className="col pad scene-folder-controls">
-    <SceneFolderSelect folders={folders} items={items} value={folderId} onChange={chooseFolder} />
-    <div className="row scene-folder-actions">
-      <button disabled={busy} onClick={() => setFolderDraft({ name: '', scope: active?.scope ?? 'work' })}>{t('scene.new_folder')}</button>
-      {active && <>
-        <button disabled={busy} onClick={() => setFolderDraft({ name: active.name, scope: active.scope, original: active })}>{t('scene.rename_folder')}</button>
-        <button disabled={busy || !folderIsEmpty} title={!folderIsEmpty ? t('server.image.scene.folder_not_empty') : undefined} onClick={() => setRemoving(active)}>{t('scene.delete_folder')}</button>
-      </>}
-    </div>
-    {checkedItems.length > 0 && <section className="scene-selection col" aria-label={t('scene.selection_actions')}>
+  function folderRow(id: string, name: string, count: number) {
+    return <button
+      key={id}
+      type="button"
+      className="scene-folder-row"
+      aria-current={id === folderId ? 'location' : undefined}
+      onClick={() => chooseFolder(id)}
+    >
+      <span className="scene-folder-icon" aria-hidden="true" />
+      <span className="scene-folder-label">{name}</span>
+      <span className="scene-folder-count">{count}</span>
+    </button>;
+  }
+
+  const selectedActions = checkedItems.length > 0 && <section className="scene-selection col" aria-label={t('scene.selection_actions')}>
       <div className="row scene-folder-actions">
         <div className="grow" role="status">
           <strong>{t('scene.selected', { n: checkedItems.length })}</strong>
@@ -156,7 +175,36 @@ export default function SceneFolders<T extends Entry>({
       </div>
       {!canMove && <span className="faint small">{t('scene.move_scope')}</span>}
       <div><a className="button small" href={exportUrl}>{t('lib.share.export_checked', { n: checkedItems.length })}</a></div>
-    </section>}
+    </section>;
+
+  return <>
+    <nav className="scene-tree-panel" aria-label={t('scene.folders')}>
+      <div className="scene-tree-heading">
+        <strong>{t('scene.folders')}</strong>
+        <button className="small" disabled={busy} onClick={() => setFolderDraft({ name: '', scope: active?.scope ?? 'work' })}>{t('scene.new_folder')}</button>
+      </div>
+      {folderRow('', t('scene.all'), items.length)}
+      {folderRow(UNFILED, t('scene.unfiled'), counts.get(UNFILED) ?? 0)}
+      {FOLDER_SCOPES.map((scope) => {
+        const scoped = folders.filter((folder) => folder.scope === scope);
+        const open = !collapsed.includes(scope);
+        return <div key={scope} className="scene-tree-branch">
+          <button type="button" className="scene-tree-scope" aria-expanded={open} onClick={() => setCollapsed((value) =>
+            open ? [...value, scope] : value.filter((entry) => entry !== scope))}>
+            <span aria-hidden="true">{open ? '▾' : '▸'}</span>{t('scene.scope_' + scope)}
+          </button>
+          {open && <div className="scene-tree-children">
+            {scoped.map((folder) => folderRow(folder.id, folder.name, counts.get(folder.id) ?? 0))}
+            {!scoped.length && <span className="faint small scene-tree-empty">{t('scene.no_folders')}</span>}
+          </div>}
+        </div>;
+      })}
+      {active && <div className="row scene-folder-actions scene-tree-manage">
+        <button className="small" disabled={busy} onClick={() => setFolderDraft({ name: active.name, scope: active.scope, original: active })}>{t('scene.rename_folder')}</button>
+        <button className="small" disabled={busy || !folderIsEmpty} title={!folderIsEmpty ? t('server.image.scene.folder_not_empty') : undefined} onClick={() => setRemoving(active)}>{t('scene.delete_folder')}</button>
+      </div>}
+    </nav>
+    {children(selectedActions || undefined)}
     {folderDraft && <Dialog title={t(folderDraft.original ? 'scene.rename_folder' : 'scene.new_folder')} onClose={() => { if (!busy) setFolderDraft(undefined); }}
       actions={<button className="primary" disabled={busy || !folderDraft.name.trim()} form={formId} type="submit">{t('common.save')}</button>}>
       <form id={formId} className="col" onSubmit={(e) => { e.preventDefault(); void saveFolder(); }}>
@@ -174,5 +222,5 @@ export default function SceneFolders<T extends Entry>({
       actions={<button className="danger" disabled={busy} onClick={removeFolder}>{t('common.delete')}</button>}>
       <p>{t('scene.delete_folder_confirm', { name: removing.name })}</p>
     </Dialog>}
-  </div>;
+  </>;
 }

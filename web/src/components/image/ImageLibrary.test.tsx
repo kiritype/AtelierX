@@ -241,13 +241,17 @@ it('finds scenes by background tag and moves checked scenes between populated fo
     qc.setQueryData(['scene-folders', 'work'], folders);
   });
   await advance();
-  const folder = host.querySelector<HTMLSelectElement>('.image-lib-list select')!;
-  expect(folder.options[2].text).toContain('(100)');
-  expect(folder.options[3].text).toContain('(50)');
-  await act(async () => {
-    folder.value = 'first';
-    folder.dispatchEvent(new Event('change', { bubbles: true }));
-  });
+  const folderButtons = () => [...host.querySelectorAll<HTMLButtonElement>('.scene-tree-panel .scene-folder-row')];
+  const folderButton = (label: string) => folderButtons().find((button) => button.textContent?.startsWith(label))!;
+  expect(folderButton('My collection 1').textContent).toContain('100');
+  expect(folderButton('My collection 2').textContent).toContain('50');
+  const toggleWork = () => [...host.querySelectorAll<HTMLButtonElement>('.scene-tree-scope')]
+    .find((button) => button.textContent?.endsWith(t('scene.scope_work')))!;
+  await act(async () => toggleWork().click());
+  expect(folderButton('My collection 1')).toBeUndefined();
+  await act(async () => toggleWork().click());
+  await act(async () => folderButton('My collection 1').click());
+  expect(folderButton('My collection 1').getAttribute('aria-current')).toBe('location');
   expect(host.querySelectorAll('.image-lib-list .list-row')).toHaveLength(100);
   await act(async () => libraryRows()[0].click());
   expect(name().value).toBe('Scene 0');
@@ -272,8 +276,8 @@ it('finds scenes by background tag and moves checked scenes between populated fo
   expect(put).toHaveBeenLastCalledWith('/api/image/scene-folders/move', {
     work: 'work', scope: 'work', folder: 'second', revisions: { 'scene-0': 'old', 'scene-1': 'old' },
   });
-  expect(folder.options[2].text).toContain('(98)');
-  expect(folder.options[3].text).toContain('(52)');
+  expect(folderButton('My collection 1').textContent).toContain('98');
+  expect(folderButton('My collection 2').textContent).toContain('52');
   expect(host.querySelector('.image-lib-edit strong')).toBeNull();
 });
 
@@ -335,4 +339,29 @@ it('reports linked assets before deletion and restores the original UUID and cod
     work: 'work', scope: 'work', item: scene, revision: undefined,
   });
   expect(qc.getQueryData(key)).toEqual({ one: initial, cafe: scene });
+});
+
+
+it('matches old scene group names in search and leaves the common prompt group editable', async () => {
+  const scene = { ...initial, id: 'cafe', name: 'Cafe', group: 'Indoor scenes' };
+  const common = { ...initial, id: 'quality', name: 'Quality', group: 'Lighting' };
+  await act(async () => {
+    qc.setQueryData(key, { one: initial, cafe: scene });
+    qc.setQueryData(['image-lib', 'common', 'work'], { quality: common });
+  });
+  await advance();
+  const search = host.querySelector<HTMLInputElement>('.image-lib-list input.grow')!;
+  await changeInput(search, 'Indoor scenes');
+  expect(libraryRows()).toHaveLength(1);
+  await act(async () => libraryRows()[0].click());
+  expect(name().value).toBe('Cafe');
+  expect(host.querySelector('.lib-group-title')).toBeNull();
+  expect(host.querySelector('.image-lib-edit input[list]')).toBeNull();
+
+  const commonKind = [...host.querySelectorAll<HTMLElement>('.image-lib-kinds .tree-row')]
+    .find((row) => row.textContent?.trim() === t('lib.kind.common'))!;
+  await act(async () => commonKind.click());
+  await act(async () => libraryRows()[0].click());
+  expect(host.querySelector('.lib-group-title')?.textContent).toBe('Lighting');
+  expect(host.querySelector<HTMLInputElement>('.image-lib-edit input[list]')?.value).toBe('Lighting');
 });

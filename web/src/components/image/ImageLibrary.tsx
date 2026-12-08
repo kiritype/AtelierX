@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiError, del, get, put } from '../../api';
 import { t, tm } from '../../i18n';
 import TagInput from '../TagInput';
@@ -329,28 +329,8 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
   const exportAll = allItems.length ? '/api/image/library-share/' + kind + '/export?work=' + encodeURIComponent(workId) : undefined;
   const exportSelected = checked.length && exportAll ? exportAll + '&ids=' + checked.join(',') : exportAll;
 
-  return (
-    <>
+  const renderList = (selectionTools?: ReactNode) => (
       <div className="image-lib-list">
-        {isScene && <SceneFolders
-          workId={workId} folders={folderList} folderId={folderId} items={allItems} checked={checked}
-          visibleIds={visibleIds} exportUrl={exportSelected} clearSelection={() => setChecked([])}
-          canDiscard={() => !dirty || !draft || !checked.includes(draft.id) || confirm(t('lib.discard_confirm'))}
-          onFolder={(id, resetFilters) => {
-            setFolderId(id);
-            setChecked([]);
-            if (resetFilters) { setFilter(''); onServiceChange(''); }
-          }}
-          onMove={(result: Record<string, Item>) => {
-            qc.setQueryData(key, result);
-            if (draft && checked.includes(draft.id) && draftRef.current === draft) {
-              const next = result[draft.id];
-              if (next && isInFolder(next)) setDraft({ ...next, scope: next.scope ?? 'global' });
-              else { setSelected(null); setDraft(null); }
-            }
-            setChecked([]);
-          }}
-        />}
         <div className="row pad" style={{ paddingBottom: 4 }}>
           <input className="grow" aria-label={t(isScene ? 'scene.search' : 'lib.filter')} placeholder={t(isScene ? 'scene.search' : 'lib.filter')} value={filter} onChange={(e) => setFilter(e.target.value)} />
           <button className={isScene ? 'primary' : undefined} onClick={create}>{isScene ? t('scene.new') : '+'}</button>
@@ -397,9 +377,10 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
             }}
           />
         </div>
-        {byGroup(list).map(({ group, items: grouped }) => (
+        {selectionTools && <div className="scene-selection-wrap">{selectionTools}</div>}
+        {(isScene ? [{ group: '', items: list }] : byGroup(list)).map(({ group, items: grouped }) => (
           <div key={group || '-'}>
-            {(group || groups.length > 0) && <div className="lib-group-title">{group || t('lib.no_group')}</div>}
+            {!isScene && (group || groups.length > 0) && <div className="lib-group-title">{group || t('lib.no_group')}</div>}
             {grouped.map((item) => (
               <div key={item.id} className={`list-row${selected === item.id ? ' sel' : ''}`} onClick={() => pick(item.id)}>
                 <input
@@ -440,6 +421,31 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
           />
         )}
       </div>
+  );
+
+  return (
+    <>
+        {isScene ? <SceneFolders
+          workId={workId} folders={folderList} folderId={folderId} items={allItems} checked={checked}
+          visibleIds={visibleIds} exportUrl={exportSelected} clearSelection={() => setChecked([])}
+          canDiscard={() => !dirty || !draft || !checked.includes(draft.id) || confirm(t('lib.discard_confirm'))}
+          onFolder={(id, resetFilters) => {
+            setFolderId(id);
+            setChecked([]);
+            if (resetFilters) { setFilter(''); onServiceChange(''); }
+          }}
+          onMove={(result: Record<string, Item>) => {
+            qc.setQueryData(key, result);
+            if (draft && checked.includes(draft.id) && draftRef.current === draft) {
+              const next = result[draft.id];
+              if (next && isInFolder(next)) setDraft({ ...next, scope: next.scope ?? 'global' });
+              else { setSelected(null); setDraft(null); }
+            }
+            setChecked([]);
+          }}
+        >
+          {renderList}
+        </SceneFolders> : renderList()}
       <div className={'image-lib-edit pad col' + (isScene && draft ? ' scene-editor--open' : '')}>
         {!draft ? (
           <p className="faint">{t(`lib.about.${kind}`)}</p>
@@ -560,7 +566,7 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
                 </select>
               </label>
             )}
-            <label className="col" style={{ gap: 2 }}>
+            {!isScene && <label className="col" style={{ gap: 2 }}>
               <span className="muted">{t('lib.group')}</span>
               <input list={`lib-groups-${kind}`} value={draft.group ?? ''} placeholder={t('lib.group_hint')} onChange={(e) => setDraft({ ...draft, group: e.target.value })} />
               <datalist id={`lib-groups-${kind}`}>
@@ -568,7 +574,7 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
                   <option key={g} value={g} />
                 ))}
               </datalist>
-            </label>
+            </label>}
             <div className="col" style={{ gap: 2 }}>
               <span className="muted">{t('lib.targets')}</span>
               <div className="row" style={{ flexWrap: 'wrap' }}>
