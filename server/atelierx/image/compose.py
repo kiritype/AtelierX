@@ -99,9 +99,12 @@ class Composer:
         composition_id = (
             target.get('composition_id') or options.get('composition_id') or expression.get('composition')
         )
-        requested = (
-            self._pick('compositions', composition_id, 'Composition') if composition_id and not shot else None
-        )
+        requested = None
+        if not shot:
+            if composition_id:
+                requested = self._pick('compositions', composition_id, 'Composition')
+            elif 'scene' in expression:
+                requested = {**expression['scene'], 'id': expression['id'], 'name': expression['name']}
         family = options.get('family') or 'anima'
         composition = requested if requested and library.fits(requested, family) else None
 
@@ -148,7 +151,7 @@ class Composer:
                     'server.image.compose.left_out',
                     '{label} {id} is for {targets}, so it was left out.',
                     label=label,
-                    id=record['id'],
+                    id=record.get('name') or record['id'],
                     targets=targets,
                 )
             else:
@@ -156,7 +159,7 @@ class Composer:
                     'server.image.compose.other_target',
                     '{label} {id} is for {targets}.',
                     label=label,
-                    id=record['id'],
+                    id=record.get('name') or record['id'],
                     targets=targets,
                 )
             warnings.append(msg)
@@ -173,7 +176,8 @@ class Composer:
             'common': _join(*(c.get('prompt') for c in commons if c.get('target') != 'negative')),
             'artist': [artist_positive] if artist_positive else [],
             'composition': _join(
-                shot_tags(shot) if shot else composition.get('prompt') if composition else []
+                shot_tags(shot) if shot else composition.get('prompt') if composition else [],
+                composition.get('background') if composition else [],
             ),
             # The trigger word only means something to a LoRA trained on it: by default it is added when the
             # character has a registered LoRA; options['trigger'] True/False forces it on or off.
@@ -224,7 +228,7 @@ class Composer:
             'expression_name': expression.get('name', expression['id']),
             'rating': expression.get('rating'),
             **({'shot': shot} if shot else {}),
-            'composition_id': composition['id'] if composition else None,
+            'composition_id': composition['id'] if composition and composition_id else None,
             'composition_negative': '' if 'negative' in overrides else ', '.join(_join(composition_negative)),
             'composition_name': composition.get('name', composition['id']) if composition else None,
             'outfit_slots': slots,

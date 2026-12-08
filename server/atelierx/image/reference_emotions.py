@@ -29,7 +29,8 @@ def _compatible_composition(item, family):
 
 
 def _prompt(expression, composition, key):
-    return ', '.join(_join(composition.get(key), expression.get(key)))
+    background = composition.get('background') if key == 'prompt' else None
+    return ', '.join(_join(composition.get(key), background, expression.get(key)))
 
 
 @library.locked
@@ -55,12 +56,17 @@ def preview(paths, body):
         if expression is None or expression['id'] in seen or not library.fits(expression, family):
             raise ValueError(INVALID_SELECTION)
         seen.add(expression['id'])
+        name = expression.get('name') or expression['id']
         linked = expression.get('composition') if mode == 'linked' else None
-        composition = _find(paths, compositions, 'compositions', linked) if linked else common
+        embedded = expression.get('scene') if mode == 'linked' else None
+        composition = common
+        if linked:
+            composition = _find(paths, compositions, 'compositions', linked)
+        elif isinstance(embedded, dict):
+            composition = {**embedded, 'name': embedded.get('name') or name}
         if not _compatible_composition(composition, family):
             composition = None
         source = composition or {}
-        name = expression.get('name') or expression['id']
         positive = _prompt(expression, source, 'prompt')
         negative = _prompt(expression, source, 'negative')
         if not positive:
@@ -77,7 +83,7 @@ def preview(paths, body):
                 'expression_name': name,
                 'composition_id': source.get('id'),
                 'composition_name': source.get('name'),
-                'composition_omitted': bool(linked and composition is None),
+                'composition_omitted': bool((linked or embedded) and composition is None),
                 'positive': positive,
                 'negative': negative,
             }

@@ -23,11 +23,13 @@ import { PRESET_HANDOFF } from '../../lib/presetHandoff';
 import { settingsFromPreset } from '../../lib/presetSettings';
 import CharacterOutfitTable from './CharacterOutfitTable';
 import GenerationResolution, { ShotResolution } from './GenerationResolution';
+import { SceneFolderSelect } from './SceneFolders';
+import { sceneMatches, useSceneFolders, type SceneItem } from '../../lib/scenes';
 import ShotPicker, { ShotDetails } from './ShotPicker';
 import { AUTO_SHOT, shotChoiceRequest, shotLabel, shotSlotLabels, useShotLibrary, type Shot, type ShotChoice } from '../../lib/shots';
 
 type Design = { id: string; name: string; path: string; has_design: boolean; trigger?: string; default_outfit?: string; outfits: { id: string; name: string }[] };
-type LibItem = { id: string; name: string; rating?: string; target?: string; default?: boolean; group?: string; targets?: string[] };
+type LibItem = SceneItem & { id: string; rating?: string; target?: string; default?: boolean; group?: string; targets?: string[] };
 // A style preset (#169): settings and artist tags for one service (and, on ComfyUI, one model family).
 export type Artist = { positive: string; negative: string };
 type Preset = { id: string; name: string; service: string; family: string; tags: string[]; settings: GenerationSettings & Record<string, unknown>; common: string[]; artist: Artist };
@@ -82,6 +84,9 @@ export default function ImageGenerate({ workId, openQueue, openItem, openSetting
   const designs = useQuery<Design[]>({ queryKey: ['image-designs', workId], queryFn: () => get(`/api/works/${workId}/image/designs`) });
   const lib = (kind: string) => ({ queryKey: ['image-lib', kind, workId], queryFn: () => get<Record<string, LibItem>>(`/api/image/library/${kind}?work=${workId}`) });
   const expressions = useQuery(lib('expressions'));
+  const folders = useSceneFolders(workId);
+  const [sceneFolder, setSceneFolder] = useState('');
+  const [sceneFilter, setSceneFilter] = useState('');
   const { compositions, rules } = useShotLibrary(workId);
   const commons = useQuery(lib('common'));
   const presets = useQuery<Preset[]>({ queryKey: ['image-presets'], queryFn: () => get('/api/image/presets') });
@@ -230,7 +235,18 @@ export default function ImageGenerate({ workId, openQueue, openItem, openSetting
   const notApplied = (item: Fragment) => (fits(item, target) ? null : <span className="warn-text small"> ({t('gen.not_applied')})</span>);
   const commonView = visibleFor(Object.values(commons.data ?? {}), target, chosenCommons, showOthers);
   const hiddenCount = commonView.hidden;
-  const byRating = (rules.data?.ratings ?? []).map((r) => ({ ...r, items: availableExpressions.filter((e) => e.rating === r.id) })).filter((group) => group.items.length > 0);
+  const scenes = availableExpressions;
+  const folderScenes = scenes.filter((item) => !sceneFolder || (sceneFolder === 'unfiled' ? !item.folder : item.folder === sceneFolder));
+  const shownScenes = folderScenes.filter((item) => sceneMatches(item, sceneFilter, compositions.data));
+  const ratings = rules.data?.ratings ?? [];
+  const byRating = [
+    ...ratings.map((rating) => ({ ...rating, items: shownScenes.filter((item) => item.rating === rating.id) })),
+    { id: '', name: '', items: shownScenes.filter((item) => !ratings.some((rating) => rating.id === item.rating)) },
+  ].filter((group) => group.items.length);
+  const selectScenes = (items: LibItem[], on: boolean) => {
+    const ids = new Set(items.map((item) => item.id));
+    setExprs((current) => on ? [...new Set([...current, ...ids])] : current.filter((id) => !ids.has(id)));
+  };
 
   return (
     <div className={isMoss ? "generation-page moss-batch-mode" : "generation-page"}>
@@ -240,7 +256,7 @@ export default function ImageGenerate({ workId, openQueue, openItem, openSetting
         <div className="col handed-targets">
           <div className="section-title">{t('gen.handed', { n: targets.length })}</div>
           <div className="mono small faint" style={{ maxHeight: 160, overflow: 'auto', whiteSpace: 'pre-line' }}>
-            {targets.map((x) => `${x.character_id} · ${x.outfit_id} · ${x.expression_id}`).join('\n')}
+            {targets.map((x) => `${x.character_id} · ${x.outfit_id} · ${expressions.data?.[x.expression_id]?.name || t('scene.unnamed')}`).join('\n')}
           </div>
           {expressions.data && handed.length > targets.length && <div className="faint small">{t('gen.handed_expressions_excluded', { n: handed.length - targets.length })}</div>}
           <button onClick={() => setHanded(null)}>{t('gen.handed_clear')}</button>
@@ -302,21 +318,31 @@ export default function ImageGenerate({ workId, openQueue, openItem, openSetting
         <div className="col" hidden={!!handed}>
         <div className="section-title">{t('gen.expressions')}</div>
         <p className="faint small">{t('gen.expressions_target_hint')}</p>
+        <SceneFolderSelect folders={folders.data ?? []} items={scenes} value={sceneFolder} onChange={setSceneFolder} />
+        <div className="row">
+          <input className="grow" type="search" aria-label={t('scene.search')} placeholder={t('scene.search')} value={sceneFilter} onChange={(event) => setSceneFilter(event.target.value)} />
+          {sceneFolder && <label className="row">
+            <input type="checkbox" disabled={!folderScenes.length}
+              checked={folderScenes.length > 0 && folderScenes.every((item) => exprs.includes(item.id))}
+              onChange={(event) => selectScenes(folderScenes, event.target.checked)} />
+            {t('scene.select_folder')}
+          </label>}
+        </div>
         {byRating.map((group) => (
           <div key={group.id} className="col" style={{ gap: 2 }}>
-            <label className="row faint" style={{ gap: 4 }}>
+            {group.name && <label className="row faint" style={{ gap: 4 }}>
               <input
                 type="checkbox"
                 checked={group.items.length > 0 && group.items.every((e) => exprs.includes(e.id))}
-                onChange={(e) => setExprs(e.target.checked ? [...new Set([...exprs, ...group.items.map((x) => x.id)])] : exprs.filter((x) => !group.items.some((i) => i.id === x)))}
+                onChange={(event) => selectScenes(group.items, event.target.checked)}
               />
               {group.name}
-            </label>
+            </label>}
             <div className="row" style={{ flexWrap: 'wrap', paddingLeft: 20 }}>
               {group.items.map((e) => (
                 <label key={e.id} className="row" style={{ gap: 4 }}>
                   <input type="checkbox" checked={exprs.includes(e.id)} onChange={(ev) => setExprs(toggle(exprs, e.id, ev.target.checked))} />
-                  {e.name}
+                  {e.name.trim() || t('scene.unnamed')}
                 </label>
               ))}
             </div>

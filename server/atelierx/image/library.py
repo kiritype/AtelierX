@@ -108,6 +108,10 @@ def fill_default_codes(paths):
         atomic_json(path, doc)
 
 
+def library_version(kind):
+    return 3 if kind in ('expressions', 'compositions') else 2
+
+
 def _check_kind(kind):
     if kind not in KINDS:
         raise ValueError(Msg('server.image.library.unknown_kind', 'Unknown library kind: {kind}', kind=kind))
@@ -155,6 +159,9 @@ def items(paths, work, kind):
             continue
         for ident, item in documents[scope].items():
             entry = {k: v for k, v in item.items() if k != 'model_family'}
+            if kind == 'expressions' and isinstance(entry.get('scene'), dict):
+                scene = entry['scene']
+                entry['scene'] = {**scene, 'targets': targets_of(scene, known)}
             merged[ident] = {
                 **entry,
                 'group': str(item.get('group') or ''),
@@ -243,6 +250,14 @@ def clean_item(kind, item, rules):
         out['rating'] = item.get('rating') if item.get('rating') in ratings else rules['ratings'][0]['id']
         if item.get('composition'):
             out['composition'] = str(item['composition'])
+        if isinstance(item.get('scene'), dict):
+            scene = item['scene']
+            out['scene'] = clean_item('compositions', scene, rules)
+            out['scene']['background'] = _tags(scene.get('background'), 'background')
+            out.pop('composition', None)
+        folder = item.get('folder')
+        if isinstance(folder, str) and ITEM_ID.fullmatch(folder):
+            out['folder'] = folder
     elif kind == 'compositions':
         if item.get('moss_layout') is not None:
             from .moss_layout import clean
@@ -252,7 +267,10 @@ def clean_item(kind, item, rules):
                 box.pop('resolved', None)
             out['targets'] = ['moss']
         slots = {s['id'] for s in rules['slots']}
-        out['suggest_slots'] = [s for s in item.get('suggest_slots') or [] if s in slots]
+        suggested = item.get('suggest_slots')
+        out['suggest_slots'] = (
+            [s for s in suggested if isinstance(s, str) and s in slots] if isinstance(suggested, list) else []
+        )
         # No outfit at all in this composition (#162); its visible slots are then not used.
         if item.get('hide_outfit'):
             out['hide_outfit'] = True
@@ -292,8 +310,10 @@ def save_item(paths, work, kind, scope, ident, item, from_scope=None, base_revis
         cleaned['composition'] = canonical_for_save(
             paths, 'compositions', cleaned['composition'], scope, work.id if work else None
         )
+    if kind == 'expressions' and cleaned.get('folder') not in (doc.get('folders') or {}):
+        cleaned.pop('folder', None)
     doc.setdefault('items', {})[ident] = cleaned
-    doc['schema_version'] = 3 if kind == 'compositions' else 2
+    doc['schema_version'] = library_version(kind)
     atomic_json(path, doc)
     if old_path and ident in (old.get('items') or {}):
         del old['items'][ident]
@@ -323,6 +343,69 @@ def delete_item(paths, work, kind, scope, ident, base_revision=_UNCHECKED):
         del doc['items'][ident]
         atomic_json(path, doc)
     return items(paths, work, kind)
+
+
+@locked
+def scene_folders(paths, work):
+    folders = []
+    for scope in SCOPES if work else ('global',):
+        doc = read_json(_file(paths, work, 'expressions', scope), {}) or {}
+        folders.extend(
+            {'id': ident, 'name': name, 'scope': scope, 'revision': revisions.of(name)}
+            for ident, name in (doc.get('folders') or {}).items()
+        )
+    return folders
+
+
+@locked
+def save_scene_folder(paths, work, scope, ident, name, revision):
+    from uuid import uuid4
+
+    name = name.strip() if isinstance(name, str) else ''
+    if not name or len(name) > 200:
+        raise ValueError(
+            Msg('server.image.scene.folder_name', 'Enter a folder name of up to 200 characters.')
+        )
+    path = _file(paths, work, 'expressions', scope)
+    doc = read_json(path, {}) or {'items': {}}
+    folders = doc.setdefault('folders', {})
+    if ident:
+        if not isinstance(ident, str) or ident not in folders:
+            raise ValueError(Msg('server.image.scene.folder_missing', 'This scene folder no longer exists.'))
+        revisions.check(revision, revisions.of(folders[ident]))
+    else:
+        ident = str(uuid4())
+    folders[ident] = name
+    doc['schema_version'] = library_version('expressions')
+    atomic_json(path, doc)
+    return {'id': ident, 'folders': scene_folders(paths, work)}
+
+
+@locked
+def move_scenes(paths, work, scope, folder, base_revisions):
+    path = _file(paths, work, 'expressions', scope)
+    doc = read_json(path, {}) or {}
+    if folder and (not isinstance(folder, str) or folder not in (doc.get('folders') or {})):
+        raise ValueError(Msg('server.image.scene.folder_missing', 'This scene folder no longer exists.'))
+    if not isinstance(base_revisions, dict) or not base_revisions:
+        raise ValueError(Msg('server.image.scene.choose', 'Choose the scenes to move.'))
+    active = items(paths, work, 'expressions')
+    for ident, revision in base_revisions.items():
+        item = active.get(ident)
+        revisions.check(revision, item['revision'] if item else None)
+        if not item or item['scope'] != scope:
+            raise ValueError(
+                Msg('server.image.scene.move_scope', 'Choose scenes from the same library scope.')
+            )
+    for ident in base_revisions:
+        item = doc['items'][ident]
+        if folder:
+            item['folder'] = folder
+        else:
+            item.pop('folder', None)
+    doc['schema_version'] = library_version('expressions')
+    atomic_json(path, doc)
+    return items(paths, work, 'expressions')
 
 
 # --- style presets (global, #169, decision 0026): service, model family, generation settings, artist tags ---------

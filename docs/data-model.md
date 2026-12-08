@@ -750,16 +750,23 @@ LLM 결과처럼 사람이 확인하기 전의 임시 항목을 보관한다. �
 | 파일 | 내용 | 항목의 주요 필드 |
 |---|---|---|
 | `compose.json` | 조합 규칙 (전역만) | `order`(조합 순서), `slots`(의상 부위와 순서), `ratings`(표정 등급과 순서), `targets`(사용 대상 목록) |
-| `expressions.json` | 표정 | `name`, `code`(배포 코드, 선택), `rating`, `prompt`, `negative`, `composition`(어울리는 구도 id) |
+| `expressions.json` | 장면 프리셋 | 이름, 배포 코드, 등급, 표정 태그, 구도·배경, 폴더 |
 | `compositions.json` | 구도·배경 | `name`, `prompt`(프레이밍·배경 태그), `negative`, `suggest_slots`(이 구도에서 보이는 의상 부위, 비면 전부), `hide_outfit`(선택, `true`면 의상 칸과 의상 negative를 넣지 않음) |
 | `common.json` | 공통 프롬프트 | `name`, `target`(`positive`·`negative`), `prompt` |
 | `outfits.json` | 공용 의상 부위 | `name`, `slot`, `prompt`, `negative` |
 | `presets/<id>.json` | 그림체 프리셋 (전역만) | 서비스·모델 계열, 생성 설정, artist 태그, 태그, 기본 공통 id. [아래](#그림체-프리셋) |
 | `workflows/<이름>.json` | 워크플로 틀 (전역만) | 이미지 생성 서버의 워크플로. 자리표시(프롬프트, negative, 시드, 크기, 모델, LoRA 목록)를 앱이 채운다. 모델 계열마다 하나 |
 
+장면 프리셋 파일은 버전 3이다. 기존 표정 UUID를 항목 키로 사용한다. 폴더는 같은 파일의 `folders`: 폴더 UUID → 이름이다.
+항목의 선택값 `folder`는 같은 범위의 폴더 UUID다. 이름을 바꾸거나 폴더를 옮겨도 장면과 배포 경로를 식별하는 값은 유지된다.
+
+- `name`, `code`(업로드용 배포 코드, 선택), `rating`, `prompt`, `negative`는 기존 표정 필드를 사용한다.
+- `scene`은 구도 태그(`prompt`), 배경 태그(`background`), 네거티브(`negative`), 의상 부위·숨김 설정(`suggest_slots`, `hide_outfit`) 및 사용 대상(`targets`)을 담을 수 있다.
+- 2판의 `composition` 참조는 기존 구도·배경을 읽는 데 사용한다. 장면에서 구도·배경을 편집하면 해당 값을 `scene`에 저장한다. 연결된 구도·배경의 합쳐진 태그는 원래 순서로 읽는다.
+
 ```json
 {
-  "schema_version": 2,
+  "schema_version": 3,
   "items": {
     "7d9546be-d620-5d58-a411-7d7553167200": {"name": "무표정", "code": "001", "rating": "general", "prompt": ["expressionless", "closed mouth"],
                 "negative": [], "composition": "6e4e4826-8825-4d30-bf6f-9f306dbf90bb"}

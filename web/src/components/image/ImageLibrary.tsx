@@ -7,11 +7,15 @@ import { useToast } from '../Toasts';
 import { byGroup, fits, targetNames, type Target } from '../../lib/fragments';
 import { useUnsaved } from '../Unsaved';
 import { afterRevisionSave, followSelection } from '../../lib/libraryDraft';
-import { displayName, nameIdHint, nameLabel } from '../../lib/nameLabels';
+import { displayName, nameIdHint } from '../../lib/nameLabels';
 import type { MossDocument } from '../../imageTypes';
 import MossLayoutEditor, { MossBadge } from './MossLayoutEditor';
 import LibraryImport from './LibraryImport';
 import { SERVICE_NAMES } from './serviceSettings';
+import SceneFolders from './SceneFolders';
+import { sceneFraming, sceneMatches, useSceneFolders, type LibraryScope, type SceneFraming } from '../../lib/scenes';
+
+const sceneName = (name: string) => name.trim() || t('scene.unnamed');
 
 type Kind = 'expressions' | 'compositions' | 'common' | 'outfits' | 'targets';
 const KINDS: Kind[] = ['expressions', 'compositions', 'common', 'outfits', 'targets'];
@@ -29,6 +33,8 @@ type Item = {
   rating?: string;
   code?: string;
   composition?: string;
+  scene?: SceneFraming;
+  folder?: string;
   suggest_slots?: string[];
   hide_outfit?: boolean;
   target?: 'positive' | 'negative';
@@ -111,17 +117,21 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
   const [conflict, setConflict] = useState<string | null>(null);
   const [mossInvalid, setMossInvalid] = useState(false);
   const [filter, setFilter] = useState('');
+  const isScene = kind === 'expressions';
+  const folders = useSceneFolders(workId, isScene);
+  const folderList = folders.data ?? [];
+  const [folderId, setFolderId] = useState('');
   // Items checked for export (#154); none checked exports the whole list.
   const [checked, setChecked] = useState<string[]>([]);
   const [importing, setImporting] = useState<unknown>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const allItems = Object.values(items.data ?? {});
   const query = filter.toLowerCase();
-  const list = allItems.filter((i) =>
-    (!service || SERVICE_TARGETS[service].some((target) => fits(i, target))) &&
-    (!query || `${i.id} ${i.name} ${i.group ?? ''}`.toLowerCase().includes(query)),
-  );
-  const groups = [...new Set(allItems.map((i) => i.group ?? '').filter(Boolean))];
+  const visibleItems = allItems.filter((item) => !service || SERVICE_TARGETS[service].some((target) => fits(item, target)));
+  const list = visibleItems.filter((item) => isScene
+    ? (!folderId || (folderId === 'unfiled' ? !item.folder : item.folder === folderId)) && sceneMatches(item, filter, compositions.data)
+    : !query || (item.id + ' ' + item.name + ' ' + (item.group ?? '')).toLowerCase().includes(query));
+  const groups = [...new Set(allItems.map((item) => item.group ?? '').filter(Boolean))];
   const targets = rules.data?.targets ?? [];
 
   // The draft follows the selection. A list fetched again (focus, another save) does not replace an edit in progress;
@@ -137,7 +147,7 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
     kind === 'expressions' && draft?.code?.trim()
       ? Object.values(items.data ?? {})
           .filter((i) => i.id !== draft.id && (i.code ?? '').trim() === draft.code!.trim())
-          .map((i) => nameLabel(i, allItems))
+          .map((i) => sceneName(i.name))
       : [];
   const dirty = !!draft && (!stored || JSON.stringify({ ...stored, scope: stored.scope ?? 'global' }) !== JSON.stringify(draft));
   useUnsaved(`library-${kind}`, dirty);
@@ -165,6 +175,7 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
       return;
     }
     setFilter('');
+    setFolderId('');
     pick(request.id);
   }, [request, items.data]);
 
@@ -173,7 +184,7 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
     const sent = draft;
     const sentSelection = selected;
     const { id, scope, ...item } = sent;
-    if (movingToGlobal && stored?.overrides && !confirm(t('lib.replace_global_confirm', { id }))) return;
+    if (movingToGlobal && stored?.overrides && !confirm(t('lib.replace_global_confirm', { id: isScene ? sceneName(sent.name) : id }))) return;
     try {
       const result = await put<Record<string, Item>>(`/api/image/library/${kind}/${id}`, {
         scope,
@@ -216,13 +227,14 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
     const name = prompt(t('lib.new_name'))?.trim();
     if (!name) return;
     const ident = crypto.randomUUID();
+    const folder = folderList.find((entry) => entry.id === folderId);
     const blank: Item & { scope: 'global' | 'work' } = {
       id: ident,
       name,
       prompt: [],
       negative: [],
-      scope: 'work',
-      ...(kind === 'expressions' ? { rating: rules.data?.ratings[0]?.id } : {}),
+      scope: folder?.scope ?? 'work',
+      ...(isScene ? { rating: rules.data?.ratings[0]?.id, scene: {}, folder: folder?.id } : {}),
       ...(kind === 'common' ? { target: 'positive' as const, default: true } : {}),
       ...(kind === 'outfits' ? { slot: rules.data?.slots[0]?.id } : {}),
     };
@@ -230,11 +242,43 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
     setDraft(blank);
   }
 
+  const framing: SceneFraming | null | undefined = draft && (isScene ? sceneFraming(draft, compositions.data) : draft);
+
+  function updateFraming(changes: Partial<SceneFraming>) {
+    if (!draft) return;
+    if (isScene) setDraft({ ...draft, composition: undefined, scene: { ...framing, ...changes } });
+    else setDraft({ ...draft, ...changes });
+  }
+
+  function duplicate() {
+    if (!draft) return;
+    const name = prompt(t('lib.new_name'), sceneName(draft.name))?.trim();
+    if (!name) return;
+    const id = crypto.randomUUID();
+    setConflict(null);
+    setSelected(id);
+    setDraft({ ...draft, id, name, code: '', revision: undefined, overrides: false });
+  }
+
   return (
     <>
       <div className="image-lib-list">
+        {isScene && <SceneFolders
+          workId={workId} folders={folderList} folderId={folderId} items={allItems} checked={checked}
+          canDiscard={() => !dirty || !draft || !checked.includes(draft.id) || confirm(t('lib.discard_confirm'))}
+          onFolder={(id) => { setFolderId(id); setChecked([]); }}
+          onMove={(result: Record<string, Item>) => {
+            qc.setQueryData(key, result);
+            setDraft((current) => {
+              if (current !== draft || !current || !checked.includes(current.id)) return current;
+              const next = result[current.id];
+              return next ? { ...next, scope: next.scope ?? 'global' } : null;
+            });
+            setChecked([]);
+          }}
+        />}
         <div className="row pad" style={{ paddingBottom: 4 }}>
-          <input className="grow" aria-label={t('lib.filter')} placeholder={t('lib.filter')} value={filter} onChange={(e) => setFilter(e.target.value)} />
+          <input className="grow" aria-label={t(isScene ? 'scene.search' : 'lib.filter')} placeholder={t(isScene ? 'scene.search' : 'lib.filter')} value={filter} onChange={(e) => setFilter(e.target.value)} />
           <button onClick={create}>+</button>
         </div>
         <label className="row pad small" style={{ paddingTop: 0, paddingBottom: 4 }}>
@@ -296,8 +340,9 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
                   aria-label={t('lib.share.check')}
                 />
                 <span className="grow">
-                  <span title={item.id} style={{ overflowWrap: 'anywhere' }}>{displayName(item)}</span>
-                  {nameIdHint(item, allItems) && <span className="faint mono small" title={item.id}> ({nameIdHint(item, allItems)})</span>}
+                  <span title={isScene ? undefined : item.id} style={{ overflowWrap: 'anywhere' }}>{isScene ? sceneName(item.name) : displayName(item)}</span>
+                  {isScene && <span className="faint small" title={item.id} aria-label={t('scene.id')}> ⓘ</span>}
+                  {!isScene && nameIdHint(item, allItems) && <span className="faint mono small" title={item.id}> ({nameIdHint(item, allItems)})</span>}
                   {kind === 'expressions' && item.code && <span className="chip small mono" title={t('lib.code')}>{item.code}</span>}
                   {item.moss_layout && <MossBadge />}
                   {kind === 'compositions' && item.hide_outfit && <span className="chip small" title={t('lib.hide_outfit_hint')}>{t('lib.hide_outfit')}</span>}
@@ -330,13 +375,15 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
           <>
             <div className="row">
               <div className="col grow" style={{ minWidth: 0, gap: 2 }}>
-                <strong title={draft.id} style={{ overflowWrap: 'anywhere' }}>{displayName(draft)}</strong>
+                <strong title={isScene ? undefined : draft.id} style={{ overflowWrap: 'anywhere' }}>{isScene ? sceneName(draft.name) : displayName(draft)}</strong>
                 <span className="faint small" style={{ overflowWrap: 'anywhere' }}>
-                  {nameIdHint(draft, allItems) && <span className="mono" title={draft.id}>{nameIdHint(draft, allItems)} · </span>}{t(`lib.scope.${draft.scope}`)}
+                  {!isScene && nameIdHint(draft, allItems) && <span className="mono" title={draft.id}>{nameIdHint(draft, allItems)} · </span>}{t(`lib.scope.${draft.scope}`)}
                   {draft.overrides && <> · {t('lib.overrides')}</>}
                 </span>
               </div>
-              <select value={draft.scope} onChange={(e) => setDraft({ ...draft, scope: e.target.value as 'global' | 'work' })}>
+              {isScene && <span className="faint" title={draft.id} aria-label={t('scene.id')}>ⓘ</span>}
+              {isScene && <button onClick={duplicate}>{t('scene.duplicate')}</button>}
+              <select value={draft.scope} onChange={(e) => setDraft({ ...draft, scope: e.target.value as LibraryScope, ...(isScene ? { folder: undefined } : {}) })}>
                 <option value="work">{t('lib.scope.work')}</option>
                 <option value="global">{t('lib.scope.global')}</option>
               </select>
@@ -348,7 +395,7 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
               <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
             </label>
             <label className="col" style={{ gap: 2 }}>
-              <span className="muted">{kind === 'common' && draft.target === 'negative' ? t('lib.negative_tags') : t('lib.prompt')}</span>
+              <span className="muted">{t(isScene ? 'scene.expression' : kind === 'common' && draft.target === 'negative' ? 'lib.negative_tags' : 'lib.prompt')}</span>
               <TagInput values={draft.prompt} onChange={(prompt) => setDraft({ ...draft, prompt })} placeholder={t('lib.tag_hint')} />
             </label>
             {kind !== 'common' && (
@@ -377,39 +424,46 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
                     ))}
                   </select>
                 </label>
-                <label className="col" style={{ gap: 2 }}>
-                  <span className="muted">{t('lib.composition')}</span>
-                  <select value={draft.composition ?? ''} onChange={(e) => setDraft({ ...draft, composition: e.target.value || undefined })}>
-                    <option value="">—</option>
-                    {Object.values(compositions.data ?? {}).map((c) => (
-                      <option key={c.id} value={c.id}>
-                        {nameLabel(c, Object.values(compositions.data ?? {}))}
-                      </option>
+                <label className="col">{t('scene.folders')}
+                  <select value={draft.folder ?? ''} onChange={(e) => setDraft({ ...draft, folder: e.target.value || undefined })}>
+                    <option value="">{t('scene.unfiled')}</option>
+                    {folderList.filter((folder) => folder.scope === draft.scope).map((folder) => (
+                      <option key={folder.id} value={folder.id}>{folder.name}</option>
                     ))}
                   </select>
                 </label>
               </div>
             )}
             {kind === 'compositions' && draft.moss_layout && <MossLayoutEditor key={draft.id} batch workId={workId} value={draft.moss_layout} onChange={moss_layout => setDraft({ ...draft, moss_layout })} onInvalid={setMossInvalid} />}
-            {kind === 'compositions' && (
+            {isScene && <div className="col">
+              <label className="col">{t('scene.framing')}
+                <TagInput values={framing?.prompt ?? []} onChange={(prompt) => updateFraming({ prompt })} placeholder={t('lib.tag_hint')} />
+              </label>
+              <label className="col">{t('scene.background')}
+                <TagInput values={framing?.background ?? []} onChange={(background) => updateFraming({ background })} placeholder={t('lib.tag_hint')} />
+              </label>
+              <label className="col">{t('scene.framing_negative')}
+                <TagInput values={framing?.negative ?? []} onChange={(negative) => updateFraming({ negative })} />
+              </label>
+            </div>}
+            {(kind === 'compositions' || isScene) && (
               <div className="col" style={{ gap: 2 }}>
                 <span className="muted">{t('lib.suggest_slots')}</span>
                 <label className="row" style={{ gap: 4 }} title={t('lib.hide_outfit_hint')}>
-                  <input type="checkbox" checked={!!draft.hide_outfit} onChange={(e) => setDraft({ ...draft, hide_outfit: e.target.checked })} />
+                  <input type="checkbox" checked={!!framing?.hide_outfit} onChange={(e) => updateFraming({ hide_outfit: e.target.checked })} />
                   {t('lib.hide_outfit')}
                 </label>
-                {draft.hide_outfit && <span className="faint small">{t('lib.hide_outfit_hint')}</span>}
+                {framing?.hide_outfit && <span className="faint small">{t('lib.hide_outfit_hint')}</span>}
                 <div className="row" style={{ flexWrap: 'wrap' }}>
                   {rules.data?.slots.map((slot) => (
                     <label key={slot.id} className="row" style={{ gap: 4 }}>
                       <input
                         type="checkbox"
-                        disabled={!!draft.hide_outfit}
-                        checked={(draft.suggest_slots ?? []).includes(slot.id)}
+                        disabled={!!framing?.hide_outfit}
+                        checked={(framing?.suggest_slots ?? []).includes(slot.id)}
                         onChange={(e) =>
-                          setDraft({
-                            ...draft,
-                            suggest_slots: e.target.checked ? [...(draft.suggest_slots ?? []), slot.id] : (draft.suggest_slots ?? []).filter((s) => s !== slot.id),
+                          updateFraming({
+                            suggest_slots: e.target.checked ? [...(framing?.suggest_slots ?? []), slot.id] : (framing?.suggest_slots ?? []).filter((s) => s !== slot.id),
                           })
                         }
                       />
@@ -481,7 +535,7 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
                 <button
                   className="danger"
                   onClick={async () => {
-                    if (!confirm(t('lib.delete_confirm', { id: draft.id }))) return;
+                    if (!confirm(t('lib.delete_confirm', { id: isScene ? sceneName(draft.name) : draft.id }))) return;
                     try {
                       qc.setQueryData(key, await del(`/api/image/library/${kind}/${draft.id}?scope=${draft.scope}&work=${workId}&revision=${encodeURIComponent(draft.revision ?? "")}`));
                       setSelected(null);

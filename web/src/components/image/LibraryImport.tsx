@@ -25,7 +25,7 @@ type Look = { app_version?: string; items: Row[]; skipped: number };
 type Choice = 'add' | 'overwrite' | 'skip';
 
 const show = (value: unknown) =>
-  Array.isArray(value) ? value.join(', ') || '—' : value === undefined || value === null || value === '' ? '—' : String(value);
+  Array.isArray(value) ? value.join(', ') || '—' : value && typeof value === 'object' ? JSON.stringify(value) : value === undefined || value === null || value === '' ? '—' : String(value);
 
 export default function LibraryImport({
   kind,
@@ -101,8 +101,9 @@ export default function LibraryImport({
         {rows.map((row) => (
           <div key={row.id} className="col gen-patch" style={{ gap: 4 }}>
             <div className="row" style={{ flexWrap: 'wrap', gap: 6 }}>
-              <strong>{row.name.trim() || row.id}</strong>
-              <span className="faint mono small">{row.id}</span>
+              <strong>{row.name.trim() || (kind === 'expressions' ? t('scene.unnamed') : row.id)}</strong>
+              {kind === 'expressions' ? <span className="faint small" title={row.id} aria-label={t('scene.id')}>ⓘ</span>
+                : <span className="faint mono small">{row.id}</span>}
               {row.exists ? (
                 <span className="chip small warn">{t('lib.share.exists', { scope: t(`lib.scope.${row.here_scope ?? 'global'}`) })}</span>
               ) : (

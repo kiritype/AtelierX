@@ -207,6 +207,40 @@ def _work_or_none(runtime, request):
     return runtime.works.get(wid) if wid else None
 
 
+async def scene_folders_get(request):
+    runtime = _runtime(request)
+    return await call(library.scene_folders, runtime.paths, _work_or_none(runtime, request))
+
+
+async def scene_folders_put(request):
+    runtime = _runtime(request)
+    data = await _body(request)
+    work = runtime.works.get(data['work']) if data.get('work') else None
+    return await call(
+        library.save_scene_folder,
+        runtime.paths,
+        work,
+        data.get('scope'),
+        data.get('id'),
+        data.get('name'),
+        data.get('revision'),
+    )
+
+
+async def scene_folders_move(request):
+    runtime = _runtime(request)
+    data = await _body(request)
+    work = runtime.works.get(data['work']) if data.get('work') else None
+    return await call(
+        library.move_scenes,
+        runtime.paths,
+        work,
+        data.get('scope'),
+        data.get('folder'),
+        data.get('revisions'),
+    )
+
+
 async def library_get(request):
     runtime = _runtime(request)
     work = _work_or_none(runtime, request)
@@ -918,6 +952,9 @@ def routes():
         Route(f'{p}/library-share/{{kind}}/export', library_export),
         Route(f'{p}/library-share/{{kind}}/preview', library_import_preview, methods=['POST']),
         Route(f'{p}/library-share/{{kind}}/import', library_import, methods=['POST']),
+        Route(f'{p}/scene-folders', scene_folders_get),
+        Route(f'{p}/scene-folders', scene_folders_put, methods=['PUT']),
+        Route(f'{p}/scene-folders/move', scene_folders_move, methods=['PUT']),
         Route(f'{p}/library/{{kind}}', library_get),
         Route(f'{p}/library/{{kind}}/{{ident}}', library_put, methods=['PUT']),
         Route(f'{p}/library/{{kind}}/{{ident}}', library_delete, methods=['DELETE']),

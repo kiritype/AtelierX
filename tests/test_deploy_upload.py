@@ -284,3 +284,58 @@ def test_a_failed_file_is_reported_and_the_rest_go_on(unlocked):
     logged_error = next(r['error'] for r in history if r['status'] == 'failed')
     assert logged_error['key'] == 'server.deploy.http'
     assert logged_error['values']['status'] == 500
+
+
+def test_scene_migration_and_folder_move_preserve_prompt_and_deploy_path(unlocked):
+    c = unlocked
+    wid, _, _ = _setup(c)
+    _set_outfit_code(c, wid, 'uniform')
+    deploy = {'work': wid, 'target': 'main'}
+    library_url = '/api/image/library/expressions'
+    scene_id = image_id(c, 'expressions', 'smile', wid)
+    legacy = c.get(library_url, params={'work': wid}).json()[scene_id]
+    framing = c.get('/api/image/library/compositions', params={'work': wid}).json()[legacy['composition']]
+    compose_url = f'/api/works/{wid}/image/compose'
+    request = {'targets': [{'character_id': 'C001', 'outfit_id': 'o01', 'expression_id': scene_id}]}
+    before = c.post(compose_url, json=request).json()[0]
+    original_paths = [row['path'] for row in c.post('/api/image/deploy/plan', json=deploy).json()['rows']]
+    assert original_paths
+
+    folder_data = {'work': wid, 'scope': 'work', 'name': 'My scenes'}
+    folder = c.put('/api/image/scene-folders', json=folder_data).json()
+    folder_id = folder['id']
+    edit = {
+        'work': wid,
+        'scope': 'work',
+        'revision': legacy['revision'],
+        'item': {**legacy, 'scene': {**framing, 'background': []}, 'folder': folder_id},
+    }
+    response = c.put(f'{library_url}/{scene_id}', json=edit)
+    assert response.status_code == 200, response.text
+    saved = response.json()[scene_id]
+    assert saved['id'] == scene_id and saved['code'] == legacy['code'] == '002'
+    assert saved['folder'] == folder_id and 'composition' not in saved
+    after = c.post(compose_url, json=request).json()[0]
+    for key in ('positive', 'negative', 'outfit_slots', 'outfit_hidden', 'expression_id'):
+        assert before[key] == after[key]
+
+    revision = folder['folders'][0]['revision']
+    rename = c.put(
+        '/api/image/scene-folders',
+        json={**folder_data, 'id': folder_id, 'revision': revision, 'name': 'Renamed'},
+    )
+    assert rename.status_code == 200, rename.text
+    assert c.get('/api/image/scene-folders', params={'work': wid}).json()[0]['name'] == 'Renamed'
+    move = c.put(
+        '/api/image/scene-folders/move',
+        json={
+            'work': wid,
+            'scope': 'work',
+            'folder': '',
+            'revisions': {scene_id: saved['revision']},
+        },
+    )
+    assert move.status_code == 200 and 'folder' not in move.json()[scene_id]
+    assert [
+        row['path'] for row in c.post('/api/image/deploy/plan', json=deploy).json()['rows']
+    ] == original_paths
