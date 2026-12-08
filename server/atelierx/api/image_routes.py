@@ -227,6 +227,18 @@ async def scene_folders_put(request):
     )
 
 
+async def scene_folders_delete(request):
+    runtime = _runtime(request)
+    return await call(
+        library.delete_scene_folder,
+        runtime.paths,
+        _work_or_none(runtime, request),
+        request.query_params.get('scope'),
+        request.path_params['ident'],
+        request.query_params.get('revision'),
+    )
+
+
 async def scene_folders_move(request):
     runtime = _runtime(request)
     data = await _body(request)
@@ -955,6 +967,7 @@ def routes():
         Route(f'{p}/scene-folders', scene_folders_get),
         Route(f'{p}/scene-folders', scene_folders_put, methods=['PUT']),
         Route(f'{p}/scene-folders/move', scene_folders_move, methods=['PUT']),
+        Route(f'{p}/scene-folders/{{ident}}', scene_folders_delete, methods=['DELETE']),
         Route(f'{p}/library/{{kind}}', library_get),
         Route(f'{p}/library/{{kind}}/{{ident}}', library_put, methods=['PUT']),
         Route(f'{p}/library/{{kind}}/{{ident}}', library_delete, methods=['DELETE']),

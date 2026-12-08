@@ -1,9 +1,10 @@
 import { useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
-import { ApiError, put } from '../../api';
+import { useId, useState } from 'react';
+import { ApiError, del, put } from '../../api';
 import { t, tm } from '../../i18n';
 import type { LibraryScope, SceneFolder } from '../../lib/scenes';
 import { useToast } from '../Toasts';
+import { Dialog } from '../ui';
 
 type Entry = { id: string; folder?: string; scope?: LibraryScope; revision?: string };
 
@@ -26,58 +27,100 @@ export function SceneFolderSelect({ folders, items, value, onChange }: {
   </label>;
 }
 
-export default function SceneFolders<T extends Entry>({ workId, folders, folderId, items, checked, canDiscard, onFolder, onMove }: {
+const UNFILED = 'unfiled';
+
+export default function SceneFolders<T extends Entry>({
+  workId, folders, folderId, items, checked, visibleIds, exportUrl, clearSelection, canDiscard, onFolder, onMove,
+}: {
   workId: string;
   folders: SceneFolder[];
   folderId: string;
   items: T[];
   checked: string[];
+  visibleIds: ReadonlySet<string>;
+  exportUrl?: string;
+  clearSelection: () => void;
   canDiscard: () => boolean;
-  onFolder: (id: string) => void;
+  onFolder: (id: string, resetFilters?: boolean) => void;
   onMove: (items: Record<string, T>) => void;
 }) {
   const qc = useQueryClient();
   const toast = useToast();
+  const formId = useId();
   const [busy, setBusy] = useState(false);
   const [destination, setDestination] = useState('');
-  const checkedItems = items.filter((item) => checked.includes(item.id));
+  const [folderDraft, setFolderDraft] = useState<{ name: string; scope: LibraryScope; original?: SceneFolder }>();
+  const [removing, setRemoving] = useState<SceneFolder>();
+  const checkedIds = new Set(checked);
+  const checkedItems = items.filter((item) => checkedIds.has(item.id));
+  const hiddenCount = checkedItems.filter((item) => !visibleIds.has(item.id)).length;
   const scope = checkedItems[0]?.scope;
   const canMove = scope && checkedItems.every((item) => item.scope === scope);
   const destinations = folders.filter((folder) => folder.scope === scope && folder.id !== folderId);
+  const canMoveToUnfiled = folderId !== UNFILED;
+  const validDestination = (destination === UNFILED && canMoveToUnfiled) || destinations.some((folder) => folder.id === destination);
   const active = folders.find((folder) => folder.id === folderId);
+  const folderIsEmpty = active && (active.entry_count ?? items.filter((item) => item.folder === active.id).length) === 0;
+  const queryKey = ['scene-folders', workId];
 
   function fail(error: unknown) {
     toast({ text: error instanceof ApiError ? tm(error.msg) : String(error), tone: 'error' });
   }
 
-  async function saveFolder(scope: LibraryScope, folder?: SceneFolder) {
-    const name = prompt(t('scene.folder_name'), folder?.name ?? '')?.trim();
-    if (!name) return;
+  function chooseFolder(id: string, resetFilters = false) {
+    setDestination('');
+    onFolder(id, resetFilters);
+  }
+
+  async function saveFolder() {
+    if (!folderDraft || busy) return;
+    const { name, scope, original } = folderDraft;
+    if (!name.trim()) return;
     setBusy(true);
     try {
       const result = await put<{ id: string; folders: SceneFolder[] }>('/api/image/scene-folders', {
-        work: workId, scope, name, id: folder?.id, revision: folder?.revision,
+        work: workId, scope, name: name.trim(), id: original?.id, revision: original?.revision,
       });
-      qc.setQueryData(['scene-folders', workId], result.folders);
-      onFolder(result.id);
-      setDestination('');
+      qc.setQueryData(queryKey, result.folders);
+      if (!original) chooseFolder(result.id);
+      setFolderDraft(undefined);
     } catch (error) {
       fail(error);
-      await qc.invalidateQueries({ queryKey: ['scene-folders', workId] });
+      await qc.invalidateQueries({ queryKey });
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function removeFolder() {
+    if (!removing || busy) return;
+    const { id, scope, revision } = removing;
+    const params = new URLSearchParams({ work: workId, scope, revision });
+    setBusy(true);
+    try {
+      qc.setQueryData(queryKey, await del<SceneFolder[]>('/api/image/scene-folders/' + id + '?' + params));
+      if (folderId === id) chooseFolder('');
+      setRemoving(undefined);
+    } catch (error) {
+      fail(error);
+      await qc.invalidateQueries({ queryKey });
     } finally {
       setBusy(false);
     }
   }
 
   async function move() {
-    if (!canMove || !destination || !canDiscard()) return;
+    if (!canMove || !validDestination || !canDiscard()) return;
+    const name = destinations.find((folder) => folder.id === destination)?.name ?? t('scene.unfiled');
     setBusy(true);
     try {
       onMove(await put<Record<string, T>>('/api/image/scene-folders/move', {
-        work: workId, scope, folder: destination === 'unfiled' ? '' : destination,
+        work: workId, scope, folder: destination === UNFILED ? '' : destination,
         revisions: Object.fromEntries(checkedItems.map((item) => [item.id, item.revision])),
       }));
       setDestination('');
+      toast({ text: t('scene.moved', { n: checkedItems.length, name }),
+        action: { label: t('scene.open_folder'), run: () => chooseFolder(destination, true) } });
     } catch (error) {
       fail(error);
       await qc.invalidateQueries({ queryKey: ['image-lib', 'expressions', workId] });
@@ -86,21 +129,50 @@ export default function SceneFolders<T extends Entry>({ workId, folders, folderI
     }
   }
 
-  return <div className="col pad">
-    <SceneFolderSelect folders={folders} items={items} value={folderId} onChange={(id) => { setDestination(''); onFolder(id); }} />
-    <div className="row" style={{ flexWrap: 'wrap' }}>
-      <button disabled={busy} onClick={() => saveFolder('work')}>{t('scene.new_work_folder')}</button>
-      <button disabled={busy} onClick={() => saveFolder('global')}>{t('scene.new_global_folder')}</button>
-      {active && <button disabled={busy} onClick={() => saveFolder(active.scope, active)}>{t('scene.rename_folder')}</button>}
+  return <div className="col pad scene-folder-controls">
+    <SceneFolderSelect folders={folders} items={items} value={folderId} onChange={chooseFolder} />
+    <div className="row scene-folder-actions">
+      <button disabled={busy} onClick={() => setFolderDraft({ name: '', scope: active?.scope ?? 'work' })}>{t('scene.new_folder')}</button>
+      {active && <>
+        <button disabled={busy} onClick={() => setFolderDraft({ name: active.name, scope: active.scope, original: active })}>{t('scene.rename_folder')}</button>
+        <button disabled={busy || !folderIsEmpty} title={!folderIsEmpty ? t('server.image.scene.folder_not_empty') : undefined} onClick={() => setRemoving(active)}>{t('scene.delete_folder')}</button>
+      </>}
     </div>
-    {checkedItems.length > 0 && <div className="row" style={{ flexWrap: 'wrap' }}>
-      <select aria-label={t('scene.move_destination')} value={destination} disabled={!canMove || busy} onChange={(event) => setDestination(event.target.value)}>
-        <option value="">{t('scene.move_destination')}</option>
-        <option value="unfiled">{t('scene.unfiled')}</option>
-        {destinations.map((folder) => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
-      </select>
-      <button disabled={!canMove || !destination || busy} onClick={move}>{t('scene.move', { n: checkedItems.length })}</button>
+    {checkedItems.length > 0 && <section className="scene-selection col" aria-label={t('scene.selection_actions')}>
+      <div className="row scene-folder-actions">
+        <div className="grow" role="status">
+          <strong>{t('scene.selected', { n: checkedItems.length })}</strong>
+          {hiddenCount > 0 && <div className="warn-text small">{t('scene.selected_hidden', { n: hiddenCount })}</div>}
+        </div>
+        <button className="small" onClick={() => { setDestination(''); clearSelection(); }}>{t('lib.share.uncheck')}</button>
+      </div>
+      <div className="row scene-folder-actions">
+        <select className="grow" aria-label={t('scene.move_destination')} value={validDestination ? destination : ''} disabled={!canMove || busy} onChange={(event) => setDestination(event.target.value)}>
+          <option value="">{t('scene.move_destination')}</option>
+          {canMoveToUnfiled && <option value={UNFILED}>{t('scene.unfiled')}</option>}
+          {destinations.map((folder) => <option key={folder.id} value={folder.id}>{folder.name}</option>)}
+        </select>
+        <button disabled={!canMove || !validDestination || busy} onClick={move}>{t('scene.move', { n: checkedItems.length })}</button>
+      </div>
       {!canMove && <span className="faint small">{t('scene.move_scope')}</span>}
-    </div>}
+      <div><a className="button small" href={exportUrl}>{t('lib.share.export_checked', { n: checkedItems.length })}</a></div>
+    </section>}
+    {folderDraft && <Dialog title={t(folderDraft.original ? 'scene.rename_folder' : 'scene.new_folder')} onClose={() => { if (!busy) setFolderDraft(undefined); }}
+      actions={<button className="primary" disabled={busy || !folderDraft.name.trim()} form={formId} type="submit">{t('common.save')}</button>}>
+      <form id={formId} className="col" onSubmit={(e) => { e.preventDefault(); void saveFolder(); }}>
+        <label className="col">{t('scene.folder_name')}
+          <input autoFocus value={folderDraft.name} maxLength={200} onChange={(e) => setFolderDraft({ ...folderDraft, name: e.target.value })} />
+        </label>
+        {!folderDraft.original && <label className="col">{t('lib.share.scope')}
+          <select value={folderDraft.scope} onChange={(e) => setFolderDraft({ ...folderDraft, scope: e.target.value as LibraryScope })}>
+            <option value="work">{t('lib.scope.work')}</option><option value="global">{t('lib.scope.global')}</option>
+          </select>
+        </label>}
+      </form>
+    </Dialog>}
+    {removing && <Dialog title={t('scene.delete_folder')} onClose={() => { if (!busy) setRemoving(undefined); }}
+      actions={<button className="danger" disabled={busy} onClick={removeFolder}>{t('common.delete')}</button>}>
+      <p>{t('scene.delete_folder_confirm', { name: removing.name })}</p>
+    </Dialog>}
   </div>;
 }

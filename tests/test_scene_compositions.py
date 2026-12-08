@@ -184,3 +184,28 @@ def test_scene_combines_its_own_tags_and_can_be_used_without_a_link(unlocked):
     assert result['parts']['expression'] == 'close-up, cafe, smile'
     assert {'angry', 'outdoors'} <= set(result['negative'].split(', '))
     assert result['outfit_hidden'] and not result['outfit_slots']
+
+
+def test_remove_empty_scene_folder_checks_revision_and_membership(unlocked):
+    c = unlocked
+    wid = c.post('/api/samples/single/install').json()['id']
+    url = '/api/image/scene-folders'
+    created = c.put(url, json={'work': wid, 'scope': 'work', 'name': 'Temporary'}).json()
+    folder = next(folder for folder in created['folders'] if folder['id'] == created['id'])
+    params = {'work': wid, 'scope': 'work', 'revision': folder['revision']}
+    path = f'{url}/{folder["id"]}'
+    assert c.delete(path, params={**params, 'revision': 'stale'}).status_code == 409
+
+    items = _put(c, wid, 'expressions', 'folder-test', {'name': 'Scene', 'folder': folder['id']})
+    ident = image_id(c, 'expressions', 'folder-test', wid)
+    assert c.get(url, params={'work': wid}).json()[0]['entry_count'] == 1
+    assert c.delete(path, params=params).status_code == 400
+    moved = c.put(
+        f'{url}/move',
+        json={'work': wid, 'scope': 'work', 'folder': '', 'revisions': {ident: items[ident]['revision']}},
+    )
+    assert moved.status_code == 200
+    assert 'folder' not in moved.json()[ident]
+    removed = c.delete(path, params=params)
+    assert removed.status_code == 200
+    assert removed.json() == []

@@ -7,6 +7,7 @@ import hashlib
 import json
 import re
 import threading
+from collections import Counter
 from functools import wraps
 
 from ..core import revisions
@@ -345,8 +346,15 @@ def scene_folders(paths, work):
     folders = []
     for scope in SCOPES if work else ('global',):
         doc = read_json(_file(paths, work, 'expressions', scope), {}) or {}
+        counts = Counter(item.get('folder') for item in (doc.get('items') or {}).values())
         folders.extend(
-            {'id': ident, 'name': name, 'scope': scope, 'revision': revisions.of(name)}
+            {
+                'id': ident,
+                'name': name,
+                'scope': scope,
+                'revision': revisions.of(name),
+                'entry_count': counts[ident],
+            }
             for ident, name in (doc.get('folders') or {}).items()
         )
     return folders
@@ -374,6 +382,26 @@ def save_scene_folder(paths, work, scope, ident, name, revision):
     doc['schema_version'] = library_version('expressions')
     atomic_json(path, doc)
     return {'id': ident, 'folders': scene_folders(paths, work)}
+
+
+@locked
+def delete_scene_folder(paths, work, scope, ident, revision):
+    path = _file(paths, work, 'expressions', scope)
+    doc = read_json(path, {}) or {}
+    folders = doc.get('folders') or {}
+    if ident not in folders:
+        raise ValueError(Msg('server.image.scene.folder_missing', 'This scene folder no longer exists.'))
+    revisions.check(revision, revisions.of(folders[ident]))
+    if any(item.get('folder') == ident for item in (doc.get('items') or {}).values()):
+        raise ValueError(
+            Msg(
+                'server.image.scene.folder_not_empty',
+                'Move the scenes out of this folder before deleting it.',
+            )
+        )
+    del folders[ident]
+    atomic_json(path, doc)
+    return scene_folders(paths, work)
 
 
 @locked

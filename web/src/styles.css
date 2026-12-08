@@ -512,12 +512,53 @@ table.plain td, table.plain th { border-bottom: 1px solid var(--border); padding
 .cat-artist { color: #c0392b; } .cat-character { color: #16a085; } .cat-copyright { color: #8e44ad; } .cat-meta { color: #d35400; }
 
 /* Image screens */
+.image-lib-frame { height: 100%; min-width: 0; container: library / inline-size; }
+.image-lib--scenes .scene-folder-actions, .scene-editor-header, .scene-editor-actions { flex-wrap: wrap; }
+.scene-selection { padding: 8px; border: 1px solid var(--border); border-radius: 6px; }
+.scene-selection select { min-width: 110px; }
+.scene-item-name {
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+.scene-item-name:hover { text-decoration: underline; }
+.scene-editor-back { display: none; align-self: flex-start; }
+.scene-editor--open { min-width: 0; }
+
 .image-lib { display: grid; grid-template-columns: 160px 300px 1fr; height: 100%; min-height: 0; }
+.image-lib--scenes { grid-template-columns: 144px 330px minmax(0, 1fr); }
 .image-lib-kinds { border-right: 1px solid var(--border); padding-top: 8px; }
 .image-lib-list { border-right: 1px solid var(--border); overflow: auto; }
 .image-lib-list .list-row { cursor: pointer; }
 .image-lib-list .list-row.sel { background: var(--selected); }
 .image-lib-edit { overflow: auto; max-width: 820px; }
+@container library (max-width: 760px) {
+  .image-lib.image-lib--scenes {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .image-lib--scenes .image-lib-kinds {
+    display: flex;
+    flex-wrap: wrap;
+    border-right: 0;
+    border-bottom: 1px solid var(--border);
+    padding: 3px;
+  }
+  .image-lib--scenes .image-lib-kinds .tree-row { padding: 5px 8px; }
+  .image-lib--scenes .image-lib-list { border-right: 0; }
+  .image-lib--scenes .image-lib-edit { display: none; }
+  .image-lib--scenes:has(.scene-editor--open) .image-lib-list,
+  .image-lib--scenes:has(.scene-editor--open) .image-lib-kinds { display: none; }
+  .image-lib--scenes:has(.scene-editor--open) { grid-template-rows: minmax(0, 1fr); }
+  .image-lib--scenes .scene-editor--open { display: flex; }
+  .scene-editor-back { display: inline-flex; }
+  .image-lib--scenes .image-lib-list .row { flex-wrap: wrap; }
+}
 .chip.scope-work { background: var(--accent-bg); color: var(--selection-text); }
 /* Generate (#208): the character × outfit table on top, the two columns below, the totals and buttons in a bar at the bottom. */
 .image-screen-content { flex: 1; min-height: 0; overflow: auto; }
