@@ -107,13 +107,20 @@ class Composer:
 
         # A composition that hides the outfit (#162: a bath, a bed) leaves the whole outfit part out; the expression says
         # what is worn instead (completely nude, pajamas …).
-        hidden = bool(composition and composition.get('hide_outfit'))
+        visibility = composition or {}
+        # An explicit framing takes precedence over the scene's outfit visibility.
+        if not (shot or target.get('composition_id') or options.get('composition_id')):
+            visibility = {
+                **visibility,
+                **{key: expression[key] for key in ('hide_outfit', 'suggest_slots') if key in expression},
+            }
+        hidden = bool(visibility.get('hide_outfit'))
         order = [s['id'] for s in self.rules['slots']]
         defined = [] if hidden else [s for s in order if s in (outfit.get('slots') or {})]
         wanted = target.get('outfit_slots') or options.get('outfit_slots')
-        if not wanted and composition and composition.get('suggest_slots'):
+        if not wanted and visibility.get('suggest_slots'):
             # 'full' (one-piece outfits) always shows; otherwise only what the framing reveals.
-            wanted = [*composition['suggest_slots'], 'full']
+            wanted = [*visibility['suggest_slots'], 'full']
         if shot and not wanted:
             visible = SHOT_FRAMING[shot['framing']]['slots']
             slots = [s for s in defined if visible is None or s in visible]
@@ -148,7 +155,7 @@ class Composer:
                     'server.image.compose.left_out',
                     '{label} {id} is for {targets}, so it was left out.',
                     label=label,
-                    id=record['id'],
+                    id=record.get('name') or record['id'],
                     targets=targets,
                 )
             else:
@@ -156,7 +163,7 @@ class Composer:
                     'server.image.compose.other_target',
                     '{label} {id} is for {targets}.',
                     label=label,
-                    id=record['id'],
+                    id=record.get('name') or record['id'],
                     targets=targets,
                 )
             warnings.append(msg)

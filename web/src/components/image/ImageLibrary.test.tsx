@@ -10,7 +10,11 @@ import { TabScope } from '../Unsaved';
 import ImageLibrary from './ImageLibrary';
 
 vi.mock('../../api', async (original) => ({ ...await original<typeof import('../../api')>(), get: vi.fn(), put: vi.fn() }));
-vi.mock('../TagInput', () => ({ default: () => null }));
+vi.mock('../TagInput', () => ({
+  default: ({ values, onChange }: { values: string[]; onChange: (tags: string[]) => void }) => (
+    <div data-tag-values={values.join(', ')}><button type="button" onClick={() => onChange([...values, 'new detail'])}>Add tag</button></div>
+  ),
+}));
 vi.mock('../Toasts', () => ({ useToast: () => () => {} }));
 vi.mock('./LibraryImport', () => ({ default: () => null }));
 
@@ -23,7 +27,7 @@ const latest = { ...initial, name: 'Remote change', revision: 'new' };
 const key = ['image-lib', 'expressions', 'work'];
 const advance = () => act(async () => { await vi.advanceTimersByTimeAsync(1); });
 const name = () => host.querySelector('.image-lib-edit label input') as HTMLInputElement;
-const serviceSelect = () => host.querySelector<HTMLSelectElement>('.image-lib-list select')!;
+const serviceSelect = () => host.querySelector<HTMLSelectElement>('.image-lib-list select.grow')!;
 const libraryRows = () => [...host.querySelectorAll<HTMLElement>('.image-lib-list .list-row')];
 const rowIds = () => libraryRows().map((row) => row.querySelector<HTMLElement>('span[title]')!.title).sort();
 async function click(label: string) {
@@ -51,6 +55,7 @@ beforeEach(async () => {
   (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   qc.setQueryData(key, { one: initial });
+  qc.setQueryData(['scene-folders', 'work'], []);
   qc.setQueryData(['image-lib-rules'], { slots: [], ratings: [], targets: [] });
   qc.setQueryData(['image-lib', 'compositions', 'work'], {});
   vi.mocked(get).mockResolvedValue({ one: latest });
@@ -75,7 +80,7 @@ afterEach(async () => {
   vi.useRealTimers();
 });
 
-it('shows names first and keeps same-name and unnamed items distinct by ID and scope', async () => {
+it('shows names first and keeps the UUID in the hover hint and uses names in the list', async () => {
   await act(async () => qc.setQueryData(key, {
     one: initial,
     two: { ...initial, id: 'two', scope: 'global' },
@@ -85,13 +90,16 @@ it('shows names first and keeps same-name and unnamed items distinct by ID and s
   const rows = [...host.querySelectorAll('.image-lib-list .list-row')];
   expect(rows).toHaveLength(3);
   expect(rows[0].textContent).toContain('Original');
-  expect(rows[0].textContent).toContain('one');
-  expect(rows[1].textContent).toContain('two');
+  expect(rows[0].textContent).not.toContain('one');
+  expect(rows[0].querySelector('[title=one]')).toBeTruthy();
+  expect(rows[1].textContent).not.toContain('two');
+  expect(rows[1].querySelector('[title=two]')).toBeTruthy();
   expect(rows[1].textContent).toContain(t('lib.scope.global'));
-  expect(rows[2].textContent).toContain('three');
+  expect(rows[2].textContent).not.toContain('three');
+  expect(rows[2].querySelector('[title=three]')).toBeTruthy();
   await act(async () => (rows[1] as HTMLElement).click());
   expect(host.querySelector('.image-lib-edit strong')?.textContent).toBe('Original');
-  expect(host.querySelector('.image-lib-edit .faint.small')?.textContent).toContain('two');
+  expect(host.querySelector('.image-lib-edit [title=two]')).toBeTruthy();
   expect(name().value).toBe('Original');
 });
 
@@ -213,4 +221,75 @@ it('selects a requested expression without discarding an unsaved edit automatica
   await openExpression();
   expect(name().value).toBe('Target');
   expect(confirm).toHaveBeenCalledTimes(2);
+});
+
+it('finds scenes by background tag and moves checked scenes between populated folders', async () => {
+  const folders = [
+    { id: 'first', name: 'My collection 1', scope: 'work', revision: 'first-revision' },
+    { id: 'second', name: 'My collection 2', scope: 'work', revision: 'second-revision' },
+  ];
+  const scenes = Object.fromEntries(Array.from({ length: 150 }, (_, i) => {
+    const id = 'scene-' + i;
+    return [id, { ...initial, id, name: 'Scene ' + i, folder: i < 100 ? 'first' : 'second',
+      prompt: i < 2 ? ['rooftop'] : ['cafe'] }];
+  }));
+  const result = { ...scenes, 'scene-0': { ...scenes['scene-0'], folder: 'second' },
+    'scene-1': { ...scenes['scene-1'], folder: 'second' } };
+  await act(async () => {
+    qc.setQueryData(key, scenes);
+    qc.setQueryData(['scene-folders', 'work'], folders);
+  });
+  await advance();
+  const folder = host.querySelector<HTMLSelectElement>('.image-lib-list select')!;
+  expect(folder.options[2].text).toContain('(100)');
+  expect(folder.options[3].text).toContain('(50)');
+  await act(async () => {
+    folder.value = 'first';
+    folder.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(host.querySelectorAll('.image-lib-list .list-row')).toHaveLength(100);
+  const search = host.querySelector<HTMLInputElement>('.image-lib-list input[placeholder]')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'rooftop');
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const checks = host.querySelectorAll<HTMLInputElement>('.image-lib-list .list-row input');
+  expect(checks).toHaveLength(2);
+  for (const check of checks) await act(async () => check.click());
+  const destination = host.querySelectorAll<HTMLSelectElement>('.image-lib-list select')[1];
+  await act(async () => {
+    destination.value = 'second';
+    destination.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  vi.mocked(put).mockResolvedValueOnce(result);
+  await click(t('scene.move', { n: 2 }));
+  expect(put).toHaveBeenLastCalledWith('/api/image/scene-folders/move', {
+    work: 'work', scope: 'work', folder: 'second', revisions: { 'scene-0': 'old', 'scene-1': 'old' },
+  });
+  expect(folder.options[2].text).toContain('(98)');
+  expect(folder.options[3].text).toContain('(52)');
+});
+
+
+it('shows existing scene tags in one field and saves one prompt without a composition reference', async () => {
+  const legacy = { ...initial, id: 'legacy', name: 'Cafe', composition: 'cafe', prompt: ['smile'], negative: ['tears'], code: '001' };
+  await act(async () => {
+    qc.setQueryData(key, { one: initial, legacy });
+    qc.setQueryData(['image-lib', 'compositions', 'work'], {
+      cafe: { id: 'cafe', prompt: ['upper body', 'cafe'], negative: ['outdoors'], suggest_slots: ['top'] },
+    });
+  });
+  await advance();
+  await act(async () => libraryRows().find((row) => row.textContent?.includes('Cafe'))!.click());
+  const inputs = [...host.querySelectorAll<HTMLElement>('.image-lib-edit [data-tag-values]')];
+  expect(inputs.map((el) => el.dataset.tagValues)).toEqual(['upper body, cafe, smile', 'tears, outdoors']);
+  await act(async () => inputs[0].querySelector('button')!.click());
+  vi.mocked(put).mockResolvedValueOnce({ legacy });
+  await click(t('common.save'));
+  expect(put).toHaveBeenLastCalledWith('/api/image/library/expressions/legacy', expect.objectContaining({
+    item: expect.objectContaining({
+      prompt: ['upper body', 'cafe', 'smile', 'new detail'], negative: ['tears', 'outdoors'],
+      composition: undefined, code: '001', suggest_slots: ['top'],
+    }),
+  }));
 });

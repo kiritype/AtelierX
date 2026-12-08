@@ -91,7 +91,9 @@ def _rules_for(paths, item):
     rules = library.compose_rules(paths)
     slots = [s['id'] for s in rules['slots']]
     ratings = [r['id'] for r in rules['ratings']]
-    extra_slots = [item.get('slot')] + list(item.get('suggest_slots') or [])
+    extra_slots = [item.get('slot')]
+    if isinstance(item.get('suggest_slots'), list):
+        extra_slots.extend(item['suggest_slots'])
     for value in extra_slots:
         if isinstance(value, str) and library.ITEM_ID.match(value) and value not in slots:
             slots.append(value)
@@ -143,6 +145,9 @@ def _clean(paths, kind, ident, raw):
         wanted = [t for t in raw['targets'] if isinstance(t, str) and library.ITEM_ID.match(t)]
         if wanted:
             item['targets'] = list(dict.fromkeys(wanted))[: library.MAX_TARGETS]
+    if kind == 'expressions':
+        # Folder IDs are local to a library scope and are not part of the share file.
+        item.pop('folder', None)
     return item
 
 
@@ -274,7 +279,11 @@ def apply(paths, work, kind, doc, scope, choices, base_revisions=None):
     if plan:
         path = library._file(paths, work, kind, scope)
         stored = read_json(path, {}) or {'schema_version': 1, 'items': {}}
-        stored['schema_version'] = 3 if kind == 'compositions' else 2
-        stored.setdefault('items', {}).update(plan)
+        stored['schema_version'] = library.library_version(kind)
+        items = stored.setdefault('items', {})
+        for ident, item in plan.items():
+            if kind == 'expressions' and (folder := items.get(ident, {}).get('folder')):
+                item['folder'] = folder
+            items[ident] = item
         atomic_json(path, stored)
     return {'written': list(plan), 'items': library.items(paths, work, kind)}

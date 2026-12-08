@@ -135,6 +135,22 @@ def test_emotion_composition_preview_uses_global_library_and_family(unlocked):
     assert 'worried eyes' in second['positive'] and 'outdoors' not in second['positive']
     assert second['composition_omitted'] and second['negative'] == 'laughter'
 
+    scene = _save_item(
+        client,
+        'expressions',
+        'cafe_smile',
+        {
+            'name': 'Cafe smile',
+            'prompt': ['close-up', 'cafe', 'smile'],
+            'negative': ['outdoors'],
+        },
+    )
+    scene_row = _preview(client, _request([scene], composition={'mode': 'linked'}))['rows'][0]
+    assert scene_row['positive'] == 'close-up, cafe, smile'
+    assert scene_row['negative'] == 'outdoors'
+    assert not scene_row['composition_omitted']
+    assert _preview(client, _request([scene]))['rows'][0]['positive'] == 'close-up, cafe, smile'
+
     unlinked = _emotions(client)[0]
     absent = _save_item(
         client,

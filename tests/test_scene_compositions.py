@@ -154,3 +154,33 @@ def test_visual_shot_preview_matches_queued_prompt(unlocked):
     assert preview['parts']['composition'] in preview['positive']
     sampler = next(node for node in graph.values() if node['class_type'] == 'KSampler')
     assert sampler['inputs']['seed'] == 13
+
+
+def test_scene_combines_its_own_tags_and_can_be_used_without_a_link(unlocked):
+    c = unlocked
+    wid = c.post('/api/samples/single/install').json()['id']
+    saved = _put(
+        c,
+        wid,
+        'expressions',
+        'cafe',
+        {
+            'name': 'Cafe scene',
+            'prompt': ['close-up', 'cafe', 'smile'],
+            'negative': ['angry', 'outdoors'],
+            'hide_outfit': True,
+        },
+    )
+    ident = image_id(c, 'expressions', 'cafe', wid)
+    assert saved[ident]['prompt'] == ['close-up', 'cafe', 'smile']
+    assert 'scene' not in saved[ident] and 'composition' not in saved[ident]
+    result = c.post(
+        f'/api/works/{wid}/image/compose',
+        json={
+            'targets': [{'character_id': 'C001', 'outfit_id': 'o01', 'expression_id': ident}],
+        },
+    ).json()[0]
+    assert result['parts']['composition'] == ''
+    assert result['parts']['expression'] == 'close-up, cafe, smile'
+    assert {'angry', 'outdoors'} <= set(result['negative'].split(', '))
+    assert result['outfit_hidden'] and not result['outfit_slots']

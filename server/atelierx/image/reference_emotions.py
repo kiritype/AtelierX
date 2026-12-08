@@ -55,12 +55,12 @@ def preview(paths, body):
         if expression is None or expression['id'] in seen or not library.fits(expression, family):
             raise ValueError(INVALID_SELECTION)
         seen.add(expression['id'])
+        name = expression.get('name') or expression['id']
         linked = expression.get('composition') if mode == 'linked' else None
         composition = _find(paths, compositions, 'compositions', linked) if linked else common
         if not _compatible_composition(composition, family):
             composition = None
         source = composition or {}
-        name = expression.get('name') or expression['id']
         positive = _prompt(expression, source, 'prompt')
         negative = _prompt(expression, source, 'negative')
         if not positive:

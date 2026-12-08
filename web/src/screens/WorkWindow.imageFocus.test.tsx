@@ -28,9 +28,11 @@ it('keeps the original workspace and live generation form mounted during image f
     if (url === '/api/image/services') return { services: [] };
     if (url.endsWith('/image/designs')) return [{ id: 'c1', name: 'Character', path: 'c1.md', has_design: true,
       outfits: [{ id: 'o1', name: 'Suit' }, { id: 'o2', name: 'Coat' }] }];
-    if (url.includes('/library/expressions?')) return {
-      e1: { id: 'e1', name: 'Smile', rating: 'general' }, e2: { id: 'e2', name: 'Frown', rating: 'general' },
-    };
+    if (url.includes('/scene-folders?')) return [{ id: 'first', scope: 'work', name: 'My collection' }];
+    if (url.includes('/library/expressions?')) return Object.fromEntries(Array.from({ length: 100 }, (_, index) => {
+      const id = 'scene-' + index;
+      return [id, { id, name: 'Scene ' + index, rating: 'general', folder: 'first' }];
+    }));
     if (url.endsWith('/library/rules')) return { ratings: [{ id: 'general', name: 'General' }] };
     if (url.endsWith('/single/runs')) return { runs: [{ id: 'running', status: 'running', created_at: '2026-11-10', service: 'comfyui', seed: 8 }] };
     return [];
@@ -94,7 +96,13 @@ it('keeps the original workspace and live generation form mounted during image f
     const batch = host.querySelector<HTMLElement>('.generation-page:not(.single-image)')!;
     await act(async () => batchTab.click());
     const outfits = batch.querySelector<HTMLInputElement>(`input[aria-label="${t('gen.table.all')}"]`)!;
+    const folder = batch.querySelector<HTMLSelectElement>('.image-gen-pick select')!;
+    await act(async () => {
+      folder.value = 'first';
+      folder.dispatchEvent(new Event('change', { bubbles: true }));
+    });
     const expressions = batch.querySelector<HTMLInputElement>('.image-gen-pick input[type="checkbox"]')!;
+    expect(expressions.parentElement?.textContent).toContain(t('scene.select_folder'));
     const count = batch.querySelector<HTMLInputElement>('footer input[type="number"]')!;
     const batchToggle = batch.parentElement!.previousElementSibling!.querySelector<HTMLButtonElement>('.image-focus-toggle')!;
     await act(async () => {
@@ -103,7 +111,7 @@ it('keeps the original workspace and live generation form mounted during image f
       Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(count, '3');
       count.dispatchEvent(new Event('input', { bubbles: true }));
     });
-    const expectedTotal = t('gen.bar_total', { targets: 4, count: 3, n: 12 });
+    const expectedTotal = t('gen.bar_total', { targets: 200, count: 3, n: 600 });
     expect(batch.querySelector('footer')?.textContent).toContain(expectedTotal);
     await act(async () => batchToggle.click());
     expect(main.classList.contains('image-focus')).toBe(true);

@@ -39,6 +39,7 @@ beforeEach(() => {
   qc.setQueryData(['image-lib', 'expressions', 'work'], expressions);
   qc.setQueryData(['image-lib', 'common', 'work'], {});
   qc.setQueryData(['image-lib', 'compositions', 'work'], {});
+  qc.setQueryData(['scene-folders', 'work'], []);
   qc.setQueryData(['image-lib-rules'], { ratings: [{ id: 'general', name: 'General' }, { id: 'nai-only', name: 'NAI group' }], slots: [] });
   qc.setQueryData(['image-presets'], [{ id: 'nai-preset', name: 'NAI style', service: 'novelai', family: 'novelai', tags: [], settings: {}, common: [], artist: { positive: '', negative: '' } }]);
   qc.setQueryData(['review-settings'], { enabled: false });

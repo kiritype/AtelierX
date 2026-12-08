@@ -560,3 +560,31 @@ it('replaces and clears a restored shot without changing direct input', async ()
   expect(positive().value).toBe('by a window');
   expect(negative().value).toBe('blur');
 });
+
+
+it('applies composition, expression and background from a scene without changing direct text', async () => {
+  await act(async () => {
+    qc.setQueryData(['image-lib', 'expressions', 'synthetic'], {
+      cafe: { id: 'cafe', name: 'Cafe smile', folder: 'city', prompt: ['upper body', 'cafe', 'smile'], negative: ['angry', 'street'] },
+    });
+    qc.setQueryData(['scene-folders', 'synthetic'], [{ id: 'city', name: 'City scenes', scope: 'work' }]);
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  await edit(positive(), 'film grain');
+  const option = host.querySelector<HTMLOptionElement>('optgroup[label="City scenes"] option')!;
+  expect(option.text).toBe('Cafe smile');
+  const picker = option.closest('select')!;
+  await act(async () => {
+    picker.value = 'cafe';
+    picker.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await click(t('materials.apply_expression'));
+  expect(positive().value).toBe('film grain');
+  await click(t('single.run'));
+  expect(post).toHaveBeenCalledWith('/api/works/synthetic/image/single', expect.objectContaining({
+    positive: 'film grain',
+    prompt_sources: expect.arrayContaining([expect.objectContaining({
+      kind: 'expression', id: 'cafe', positive: 'upper body, cafe, smile', negative: 'angry, street',
+    })]),
+  }));
+});
