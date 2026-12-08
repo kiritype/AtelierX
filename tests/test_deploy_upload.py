@@ -294,7 +294,6 @@ def test_scene_migration_and_folder_move_preserve_prompt_and_deploy_path(unlocke
     library_url = '/api/image/library/expressions'
     scene_id = image_id(c, 'expressions', 'smile', wid)
     legacy = c.get(library_url, params={'work': wid}).json()[scene_id]
-    framing = c.get('/api/image/library/compositions', params={'work': wid}).json()[legacy['composition']]
     compose_url = f'/api/works/{wid}/image/compose'
     request = {'targets': [{'character_id': 'C001', 'outfit_id': 'o01', 'expression_id': scene_id}]}
     before = c.post(compose_url, json=request).json()[0]
@@ -308,13 +307,13 @@ def test_scene_migration_and_folder_move_preserve_prompt_and_deploy_path(unlocke
         'work': wid,
         'scope': 'work',
         'revision': legacy['revision'],
-        'item': {**legacy, 'scene': {**framing, 'background': []}, 'folder': folder_id},
+        'item': {**legacy, 'folder': folder_id},
     }
     response = c.put(f'{library_url}/{scene_id}', json=edit)
     assert response.status_code == 200, response.text
     saved = response.json()[scene_id]
     assert saved['id'] == scene_id and saved['code'] == legacy['code'] == '002'
-    assert saved['folder'] == folder_id and 'composition' not in saved
+    assert saved['folder'] == folder_id and saved['composition'] == legacy['composition']
     after = c.post(compose_url, json=request).json()[0]
     for key in ('positive', 'negative', 'outfit_slots', 'outfit_hidden', 'expression_id'):
         assert before[key] == after[key]

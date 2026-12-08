@@ -3,10 +3,9 @@ import { get } from '../api';
 
 export type LibraryScope = 'global' | 'work';
 export type SceneFolder = { id: string; name: string; scope: LibraryScope; revision: string };
-export type SceneFraming = {
+export type LegacySceneComposition = {
   name?: string;
   prompt?: string[];
-  background?: string[];
   negative?: string[];
   targets?: string[];
   suggest_slots?: string[];
@@ -17,7 +16,6 @@ export type SceneItem = {
   prompt?: string[];
   negative?: string[];
   composition?: string;
-  scene?: SceneFraming;
   folder?: string;
   group?: string;
 };
@@ -34,12 +32,19 @@ export function useSceneFolders(workId?: string, enabled = true) {
   });
 }
 
-export function sceneFraming(item: SceneItem, compositions?: Record<string, SceneFraming>) {
-  return item.scene ?? (item.composition ? compositions?.[item.composition] : undefined);
+export function legacySceneComposition(item: SceneItem, compositions?: Record<string, LegacySceneComposition>) {
+  return item.composition ? compositions?.[item.composition] : undefined;
 }
 
-export function sceneMatches(item: SceneItem, query: string, compositions?: Record<string, SceneFraming>) {
-  const framing = sceneFraming(item, compositions);
-  const text = [item.name, item.group ?? '', ...(item.prompt ?? []), ...(framing?.prompt ?? []), ...(framing?.background ?? []), ...(item.negative ?? []), ...(framing?.negative ?? [])].join(' ').toLocaleLowerCase();
+export function scenePrompt(item: SceneItem, legacy?: LegacySceneComposition) {
+  return {
+    prompt: [...new Set([...(legacy?.prompt ?? []), ...(item.prompt ?? [])])],
+    negative: [...new Set([...(item.negative ?? []), ...(legacy?.negative ?? [])])],
+  };
+}
+
+export function sceneMatches(item: SceneItem, query: string, compositions?: Record<string, LegacySceneComposition>) {
+  const prompt = scenePrompt(item, legacySceneComposition(item, compositions));
+  const text = [item.name, item.group ?? '', ...prompt.prompt, ...prompt.negative].join(' ').toLocaleLowerCase();
   return text.includes(query.trim().toLocaleLowerCase());
 }

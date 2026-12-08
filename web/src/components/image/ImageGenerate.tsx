@@ -397,7 +397,7 @@ export default function ImageGenerate({ workId, openQueue, openItem, openSetting
                   <strong>
                     {p.character_id} · {p.outfit_name} · {p.expression_name}
                   </strong>
-                  {p.outfit_hidden && <span className="chip small">{t('gen.outfit_hidden', { name: p.composition_name ?? '' })}</span>}
+                  {p.outfit_hidden && <span className="chip small">{t('gen.outfit_hidden', { name: p.composition_name ?? p.expression_name })}</span>}
                 </div>
                 {(p.shot || p.composition_name) && <div className="small">{t('shot.summary', { name: p.shot ? shotLabel(p.shot) : p.composition_name })}</div>}
                 {previewCurrent && <ShotDetails positive={p.parts.composition}
@@ -408,7 +408,7 @@ export default function ImageGenerate({ workId, openQueue, openItem, openSetting
                   </div>
                 ))}
                 {single ? (
-                  PARTS.map((part) => (
+                  PARTS.filter((part) => part !== 'composition' || p.shot || p.composition_name || p.parts.composition).map((part) => (
                     <label key={part} className="row compose-part">
                       <span className="faint">{t(`gen.part.${part}`)}</span>
                       <textarea

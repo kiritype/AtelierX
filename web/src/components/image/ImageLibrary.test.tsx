@@ -10,7 +10,11 @@ import { TabScope } from '../Unsaved';
 import ImageLibrary from './ImageLibrary';
 
 vi.mock('../../api', async (original) => ({ ...await original<typeof import('../../api')>(), get: vi.fn(), put: vi.fn() }));
-vi.mock('../TagInput', () => ({ default: () => null }));
+vi.mock('../TagInput', () => ({
+  default: ({ values, onChange }: { values: string[]; onChange: (tags: string[]) => void }) => (
+    <div data-tag-values={values.join(', ')}><button type="button" onClick={() => onChange([...values, 'new detail'])}>Add tag</button></div>
+  ),
+}));
 vi.mock('../Toasts', () => ({ useToast: () => () => {} }));
 vi.mock('./LibraryImport', () => ({ default: () => null }));
 
@@ -227,7 +231,7 @@ it('finds scenes by background tag and moves checked scenes between populated fo
   const scenes = Object.fromEntries(Array.from({ length: 150 }, (_, i) => {
     const id = 'scene-' + i;
     return [id, { ...initial, id, name: 'Scene ' + i, folder: i < 100 ? 'first' : 'second',
-      scene: { background: i < 2 ? ['rooftop'] : ['cafe'] } }];
+      prompt: i < 2 ? ['rooftop'] : ['cafe'] }];
   }));
   const result = { ...scenes, 'scene-0': { ...scenes['scene-0'], folder: 'second' },
     'scene-1': { ...scenes['scene-1'], folder: 'second' } };
@@ -264,4 +268,28 @@ it('finds scenes by background tag and moves checked scenes between populated fo
   });
   expect(folder.options[2].text).toContain('(98)');
   expect(folder.options[3].text).toContain('(52)');
+});
+
+
+it('shows existing scene tags in one field and saves one prompt without a composition reference', async () => {
+  const legacy = { ...initial, id: 'legacy', name: 'Cafe', composition: 'cafe', prompt: ['smile'], negative: ['tears'], code: '001' };
+  await act(async () => {
+    qc.setQueryData(key, { one: initial, legacy });
+    qc.setQueryData(['image-lib', 'compositions', 'work'], {
+      cafe: { id: 'cafe', prompt: ['upper body', 'cafe'], negative: ['outdoors'], suggest_slots: ['top'] },
+    });
+  });
+  await advance();
+  await act(async () => libraryRows().find((row) => row.textContent?.includes('Cafe'))!.click());
+  const inputs = [...host.querySelectorAll<HTMLElement>('.image-lib-edit [data-tag-values]')];
+  expect(inputs.map((el) => el.dataset.tagValues)).toEqual(['upper body, cafe, smile', 'tears, outdoors']);
+  await act(async () => inputs[0].querySelector('button')!.click());
+  vi.mocked(put).mockResolvedValueOnce({ legacy });
+  await click(t('common.save'));
+  expect(put).toHaveBeenLastCalledWith('/api/image/library/expressions/legacy', expect.objectContaining({
+    item: expect.objectContaining({
+      prompt: ['upper body', 'cafe', 'smile', 'new detail'], negative: ['tears', 'outdoors'],
+      composition: undefined, code: '001', suggest_slots: ['top'],
+    }),
+  }));
 });

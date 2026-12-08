@@ -565,8 +565,7 @@ it('replaces and clears a restored shot without changing direct input', async ()
 it('applies composition, expression and background from a scene without changing direct text', async () => {
   await act(async () => {
     qc.setQueryData(['image-lib', 'expressions', 'synthetic'], {
-      cafe: { id: 'cafe', name: 'Cafe smile', folder: 'city', prompt: ['smile'], negative: ['angry'],
-        scene: { prompt: ['upper body'], background: ['cafe'], negative: ['street'] } },
+      cafe: { id: 'cafe', name: 'Cafe smile', folder: 'city', prompt: ['upper body', 'cafe', 'smile'], negative: ['angry', 'street'] },
     });
     qc.setQueryData(['scene-folders', 'synthetic'], [{ id: 'city', name: 'City scenes', scope: 'work' }]);
     await new Promise(resolve => setTimeout(resolve, 0));

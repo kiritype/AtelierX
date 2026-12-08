@@ -13,7 +13,7 @@ import MossLayoutEditor, { MossBadge } from './MossLayoutEditor';
 import LibraryImport from './LibraryImport';
 import { SERVICE_NAMES } from './serviceSettings';
 import SceneFolders from './SceneFolders';
-import { sceneFraming, sceneMatches, useSceneFolders, type LibraryScope, type SceneFraming } from '../../lib/scenes';
+import { legacySceneComposition, sceneMatches, scenePrompt, useSceneFolders, type LibraryScope } from '../../lib/scenes';
 
 const sceneName = (name: string) => name.trim() || t('scene.unnamed');
 
@@ -33,7 +33,6 @@ type Item = {
   rating?: string;
   code?: string;
   composition?: string;
-  scene?: SceneFraming;
   folder?: string;
   suggest_slots?: string[];
   hide_outfit?: boolean;
@@ -234,7 +233,7 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
       prompt: [],
       negative: [],
       scope: folder?.scope ?? 'work',
-      ...(isScene ? { rating: rules.data?.ratings[0]?.id, scene: {}, folder: folder?.id } : {}),
+      ...(isScene ? { rating: rules.data?.ratings[0]?.id, folder: folder?.id } : {}),
       ...(kind === 'common' ? { target: 'positive' as const, default: true } : {}),
       ...(kind === 'outfits' ? { slot: rules.data?.slots[0]?.id } : {}),
     };
@@ -242,12 +241,17 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
     setDraft(blank);
   }
 
-  const framing: SceneFraming | null | undefined = draft && (isScene ? sceneFraming(draft, compositions.data) : draft);
+  const linked = isScene && draft ? legacySceneComposition(draft, compositions.data) : undefined;
+  const waitingForLinked = Boolean(isScene && draft?.composition && compositions.isPending);
+  const tags = draft && scenePrompt(draft, linked);
+  const visibility = draft && {
+    hide_outfit: draft.hide_outfit ?? linked?.hide_outfit,
+    suggest_slots: draft.suggest_slots ?? linked?.suggest_slots,
+  };
 
-  function updateFraming(changes: Partial<SceneFraming>) {
+  function updateTags(changes: Partial<Pick<Item, 'prompt' | 'negative'>>) {
     if (!draft) return;
-    if (isScene) setDraft({ ...draft, composition: undefined, scene: { ...framing, ...changes } });
-    else setDraft({ ...draft, ...changes });
+    setDraft({ ...draft, ...(isScene ? { ...visibility, ...tags, composition: undefined } : {}), ...changes });
   }
 
   function duplicate() {
@@ -257,7 +261,7 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
     const id = crypto.randomUUID();
     setConflict(null);
     setSelected(id);
-    setDraft({ ...draft, id, name, code: '', revision: undefined, overrides: false });
+    setDraft({ ...draft, ...visibility, ...tags, id, name, composition: undefined, code: '', revision: undefined, overrides: false });
   }
 
   return (
@@ -382,7 +386,7 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
                 </span>
               </div>
               {isScene && <span className="faint" title={draft.id} aria-label={t('scene.id')}>ⓘ</span>}
-              {isScene && <button onClick={duplicate}>{t('scene.duplicate')}</button>}
+              {isScene && <button onClick={duplicate} disabled={waitingForLinked}>{t('scene.duplicate')}</button>}
               <select value={draft.scope} onChange={(e) => setDraft({ ...draft, scope: e.target.value as LibraryScope, ...(isScene ? { folder: undefined } : {}) })}>
                 <option value="work">{t('lib.scope.work')}</option>
                 <option value="global">{t('lib.scope.global')}</option>
@@ -395,13 +399,13 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
               <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
             </label>
             <label className="col" style={{ gap: 2 }}>
-              <span className="muted">{t(isScene ? 'scene.expression' : kind === 'common' && draft.target === 'negative' ? 'lib.negative_tags' : 'lib.prompt')}</span>
-              <TagInput values={draft.prompt} onChange={(prompt) => setDraft({ ...draft, prompt })} placeholder={t('lib.tag_hint')} />
+              <span className="muted">{t(isScene ? 'scene.prompt' : kind === 'common' && draft.target === 'negative' ? 'lib.negative_tags' : 'lib.prompt')}</span>
+              <TagInput values={tags?.prompt ?? []} onChange={(prompt) => updateTags({ prompt })} disabled={waitingForLinked} placeholder={t('lib.tag_hint')} />
             </label>
             {kind !== 'common' && (
               <label className="col" style={{ gap: 2 }}>
                 <span className="muted">{t('lib.negative')}</span>
-                <TagInput values={draft.negative ?? []} onChange={(negative) => setDraft({ ...draft, negative })} />
+                <TagInput values={tags?.negative ?? []} onChange={(negative) => updateTags({ negative })} disabled={waitingForLinked} />
               </label>
             )}
             {kind === 'expressions' && (
@@ -435,35 +439,25 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
               </div>
             )}
             {kind === 'compositions' && draft.moss_layout && <MossLayoutEditor key={draft.id} batch workId={workId} value={draft.moss_layout} onChange={moss_layout => setDraft({ ...draft, moss_layout })} onInvalid={setMossInvalid} />}
-            {isScene && <div className="col">
-              <label className="col">{t('scene.framing')}
-                <TagInput values={framing?.prompt ?? []} onChange={(prompt) => updateFraming({ prompt })} placeholder={t('lib.tag_hint')} />
-              </label>
-              <label className="col">{t('scene.background')}
-                <TagInput values={framing?.background ?? []} onChange={(background) => updateFraming({ background })} placeholder={t('lib.tag_hint')} />
-              </label>
-              <label className="col">{t('scene.framing_negative')}
-                <TagInput values={framing?.negative ?? []} onChange={(negative) => updateFraming({ negative })} />
-              </label>
-            </div>}
             {(kind === 'compositions' || isScene) && (
               <div className="col" style={{ gap: 2 }}>
                 <span className="muted">{t('lib.suggest_slots')}</span>
                 <label className="row" style={{ gap: 4 }} title={t('lib.hide_outfit_hint')}>
-                  <input type="checkbox" checked={!!framing?.hide_outfit} onChange={(e) => updateFraming({ hide_outfit: e.target.checked })} />
+                  <input type="checkbox" checked={!!visibility?.hide_outfit} onChange={(e) => setDraft({ ...draft, hide_outfit: e.target.checked })} />
                   {t('lib.hide_outfit')}
                 </label>
-                {framing?.hide_outfit && <span className="faint small">{t('lib.hide_outfit_hint')}</span>}
+                {visibility?.hide_outfit && <span className="faint small">{t('lib.hide_outfit_hint')}</span>}
                 <div className="row" style={{ flexWrap: 'wrap' }}>
                   {rules.data?.slots.map((slot) => (
                     <label key={slot.id} className="row" style={{ gap: 4 }}>
                       <input
                         type="checkbox"
-                        disabled={!!framing?.hide_outfit}
-                        checked={(framing?.suggest_slots ?? []).includes(slot.id)}
+                        disabled={!!visibility?.hide_outfit}
+                        checked={(visibility?.suggest_slots ?? []).includes(slot.id)}
                         onChange={(e) =>
-                          updateFraming({
-                            suggest_slots: e.target.checked ? [...(framing?.suggest_slots ?? []), slot.id] : (framing?.suggest_slots ?? []).filter((s) => s !== slot.id),
+                          setDraft({
+                            ...draft,
+                            suggest_slots: e.target.checked ? [...(visibility?.suggest_slots ?? []), slot.id] : (visibility?.suggest_slots ?? []).filter((s) => s !== slot.id),
                           })
                         }
                       />

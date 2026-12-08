@@ -26,7 +26,6 @@ FIELDS = (
     'code',
     'rating',
     'composition',
-    'scene',
     'suggest_slots',
     'hide_outfit',
     'target',
@@ -92,11 +91,9 @@ def _rules_for(paths, item):
     rules = library.compose_rules(paths)
     slots = [s['id'] for s in rules['slots']]
     ratings = [r['id'] for r in rules['ratings']]
-    scene = item.get('scene') if isinstance(item.get('scene'), dict) else {}
     extra_slots = [item.get('slot')]
-    for entry in (item, scene):
-        if isinstance(entry.get('suggest_slots'), list):
-            extra_slots.extend(entry['suggest_slots'])
+    if isinstance(item.get('suggest_slots'), list):
+        extra_slots.extend(item['suggest_slots'])
     for value in extra_slots:
         if isinstance(value, str) and library.ITEM_ID.match(value) and value not in slots:
             slots.append(value)
@@ -151,8 +148,6 @@ def _clean(paths, kind, ident, raw):
     if kind == 'expressions':
         # Folder IDs are local to a library scope and are not part of the share file.
         item.pop('folder', None)
-        if 'scene' in item and isinstance(raw['scene'].get('targets'), list):
-            item['scene']['targets'] = library.targets_of(raw['scene'])[: library.MAX_TARGETS]
     return item
 
 

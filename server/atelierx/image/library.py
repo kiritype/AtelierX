@@ -159,9 +159,6 @@ def items(paths, work, kind):
             continue
         for ident, item in documents[scope].items():
             entry = {k: v for k, v in item.items() if k != 'model_family'}
-            if kind == 'expressions' and isinstance(entry.get('scene'), dict):
-                scene = entry['scene']
-                entry['scene'] = {**scene, 'targets': targets_of(scene, known)}
             merged[ident] = {
                 **entry,
                 'group': str(item.get('group') or ''),
@@ -250,11 +247,6 @@ def clean_item(kind, item, rules):
         out['rating'] = item.get('rating') if item.get('rating') in ratings else rules['ratings'][0]['id']
         if item.get('composition'):
             out['composition'] = str(item['composition'])
-        if isinstance(item.get('scene'), dict):
-            scene = item['scene']
-            out['scene'] = clean_item('compositions', scene, rules)
-            out['scene']['background'] = _tags(scene.get('background'), 'background')
-            out.pop('composition', None)
         folder = item.get('folder')
         if isinstance(folder, str) and ITEM_ID.fullmatch(folder):
             out['folder'] = folder
@@ -266,14 +258,6 @@ def clean_item(kind, item, rules):
             for box in out['moss_layout']['items']:
                 box.pop('resolved', None)
             out['targets'] = ['moss']
-        slots = {s['id'] for s in rules['slots']}
-        suggested = item.get('suggest_slots')
-        out['suggest_slots'] = (
-            [s for s in suggested if isinstance(s, str) and s in slots] if isinstance(suggested, list) else []
-        )
-        # No outfit at all in this composition (#162); its visible slots are then not used.
-        if item.get('hide_outfit'):
-            out['hide_outfit'] = True
     elif kind == 'common':
         out['target'] = 'negative' if item.get('target') == 'negative' else 'positive'
         out['default'] = bool(item.get('default', True))
@@ -283,6 +267,17 @@ def clean_item(kind, item, rules):
         if item.get('slot') not in slots:
             raise ValueError(Msg('server.image.library.slot', 'Choose a slot for the outfit part.'))
         out['slot'] = item['slot']
+    if kind in ('expressions', 'compositions'):
+        slots = {s['id'] for s in rules['slots']}
+        suggested = item.get('suggest_slots')
+        suggested_slots = (
+            [s for s in suggested if isinstance(s, str) and s in slots] if isinstance(suggested, list) else []
+        )
+        if kind == 'compositions' or isinstance(suggested, list):
+            out['suggest_slots'] = suggested_slots
+        # No outfit at all in this composition (#162); its visible slots are then not used.
+        if 'hide_outfit' in item and (kind == 'expressions' or item['hide_outfit']):
+            out['hide_outfit'] = bool(item['hide_outfit'])
     return out
 
 

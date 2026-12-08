@@ -3,7 +3,7 @@ import { useState } from 'react';
 import { ApiError, get } from '../../api';
 import { t, tm } from '../../i18n';
 import type { PromptSource } from '../../imageTypes';
-import { sceneFraming, useSceneFolders, type SceneItem } from '../../lib/scenes';
+import { legacySceneComposition, scenePrompt, useSceneFolders, type SceneItem } from '../../lib/scenes';
 import { useShotLibrary } from '../../lib/shots';
 import { fits } from '../../lib/fragments';
 import { cleanPrompt, replaceSource } from '../../lib/singlePromptSources';
@@ -56,12 +56,13 @@ export default function SinglePromptMaterials({ workId, target, sources, change,
   const addExpression = () => {
     const selected = expressions.data?.[expression];
     if (!selected) return;
-    const framing = sceneFraming(selected, compositions.data);
+    const framing = legacySceneComposition(selected, compositions.data);
     const applied = framing && fits({ ...framing, id: selected.id, name: selected.name }, target) ? framing : undefined;
+    const scene = scenePrompt(selected, applied);
     change(current => replaceSource(replaceSource(current, 'composition'), 'expression', {
       kind: 'expression', id: selected.id, name: selected.name,
-      positive: tagsText([...(applied?.prompt ?? []), ...(applied?.background ?? []), ...(selected.prompt ?? [])]),
-      negative: tagsText([...(selected.negative ?? []), ...(applied?.negative ?? [])]),
+      positive: tagsText(scene.prompt),
+      negative: tagsText(scene.negative),
     }));
   };
   return <section className="prompt-materials" aria-label={t('materials.title')}>

@@ -99,24 +99,28 @@ class Composer:
         composition_id = (
             target.get('composition_id') or options.get('composition_id') or expression.get('composition')
         )
-        requested = None
-        if not shot:
-            if composition_id:
-                requested = self._pick('compositions', composition_id, 'Composition')
-            elif 'scene' in expression:
-                requested = {**expression['scene'], 'id': expression['id'], 'name': expression['name']}
+        requested = (
+            self._pick('compositions', composition_id, 'Composition') if composition_id and not shot else None
+        )
         family = options.get('family') or 'anima'
         composition = requested if requested and library.fits(requested, family) else None
 
         # A composition that hides the outfit (#162: a bath, a bed) leaves the whole outfit part out; the expression says
         # what is worn instead (completely nude, pajamas …).
-        hidden = bool(composition and composition.get('hide_outfit'))
+        visibility = composition or {}
+        # An explicit framing takes precedence over the scene's outfit visibility.
+        if not (shot or target.get('composition_id') or options.get('composition_id')):
+            visibility = {
+                **visibility,
+                **{key: expression[key] for key in ('hide_outfit', 'suggest_slots') if key in expression},
+            }
+        hidden = bool(visibility.get('hide_outfit'))
         order = [s['id'] for s in self.rules['slots']]
         defined = [] if hidden else [s for s in order if s in (outfit.get('slots') or {})]
         wanted = target.get('outfit_slots') or options.get('outfit_slots')
-        if not wanted and composition and composition.get('suggest_slots'):
+        if not wanted and visibility.get('suggest_slots'):
             # 'full' (one-piece outfits) always shows; otherwise only what the framing reveals.
-            wanted = [*composition['suggest_slots'], 'full']
+            wanted = [*visibility['suggest_slots'], 'full']
         if shot and not wanted:
             visible = SHOT_FRAMING[shot['framing']]['slots']
             slots = [s for s in defined if visible is None or s in visible]
@@ -176,8 +180,7 @@ class Composer:
             'common': _join(*(c.get('prompt') for c in commons if c.get('target') != 'negative')),
             'artist': [artist_positive] if artist_positive else [],
             'composition': _join(
-                shot_tags(shot) if shot else composition.get('prompt') if composition else [],
-                composition.get('background') if composition else [],
+                shot_tags(shot) if shot else composition.get('prompt') if composition else []
             ),
             # The trigger word only means something to a LoRA trained on it: by default it is added when the
             # character has a registered LoRA; options['trigger'] True/False forces it on or off.
@@ -228,7 +231,7 @@ class Composer:
             'expression_name': expression.get('name', expression['id']),
             'rating': expression.get('rating'),
             **({'shot': shot} if shot else {}),
-            'composition_id': composition['id'] if composition and composition_id else None,
+            'composition_id': composition['id'] if composition else None,
             'composition_negative': '' if 'negative' in overrides else ', '.join(_join(composition_negative)),
             'composition_name': composition.get('name', composition['id']) if composition else None,
             'outfit_slots': slots,
