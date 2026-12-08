@@ -1,8 +1,9 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { ApiError, del, get, put } from '../../api';
 import { t, tm } from '../../i18n';
 import TagInput from '../TagInput';
+import { Dialog } from '../ui';
 import { useToast } from '../Toasts';
 import { byGroup, fits, targetNames, type Target } from '../../lib/fragments';
 import { useUnsaved } from '../Unsaved';
@@ -69,7 +70,7 @@ export default function ImageLibrary({ workId, expressionRequest }: { workId: st
     setKind(next);
   }
   return (
-    <div className="image-lib">
+    <div className="image-lib-frame"><div className={kind === 'expressions' ? 'image-lib image-lib--scenes' : 'image-lib'}>
       <div className="image-lib-kinds">
         {KINDS.map((k) => (
           <div key={k} className={`tree-row${kind === k ? ' sel' : ''}`} onClick={() => chooseKind(k)}>
@@ -82,7 +83,7 @@ export default function ImageLibrary({ workId, expressionRequest }: { workId: st
       ) : (
         <Items key={kind} workId={workId} request={kind === 'expressions' ? requestedExpression : undefined} onRequestDone={() => setRequestedExpression(undefined)} kind={kind} onDirty={setDirty} service={service} onServiceChange={setService} />
       )}
-    </div>
+    </div></div>
   );
 }
 
@@ -114,6 +115,11 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
   const [selected, setSelected] = useState<string | null>(null);
   const [draft, setDraft] = useState<(Item & { scope: 'global' | 'work' }) | null>(null);
   const [conflict, setConflict] = useState<string | null>(null);
+  const [deleting, setDeleting] = useState<Item>();
+  const [deletingBusy, setDeletingBusy] = useState(false);
+  const nameInput = useRef<HTMLInputElement>(null);
+  const draftRef = useRef(draft);
+  draftRef.current = draft;
   const [mossInvalid, setMossInvalid] = useState(false);
   const [filter, setFilter] = useState('');
   const isScene = kind === 'expressions';
@@ -125,10 +131,18 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
   const [importing, setImporting] = useState<unknown>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const allItems = Object.values(items.data ?? {});
+  const galleryWork = deleting?.scope === 'work' ? workId : '';
+  const usage = useQuery<{ expressions?: { id: string; count: number }[] }>({
+    queryKey: ['scene-delete-usage', galleryWork, deleting?.id],
+    queryFn: () => get('/api/image/gallery/tree' + (galleryWork ? '?library_work=' + encodeURIComponent(galleryWork) : '')),
+    enabled: Boolean(deleting),
+  });
+  const references = usage.data?.expressions?.find((entry) => entry.id === deleting?.id)?.count ?? 0;
+  const isInFolder = (item: Item) => !folderId || (folderId === 'unfiled' ? !item.folder : item.folder === folderId);
   const query = filter.toLowerCase();
   const visibleItems = allItems.filter((item) => !service || SERVICE_TARGETS[service].some((target) => fits(item, target)));
   const list = visibleItems.filter((item) => isScene
-    ? (!folderId || (folderId === 'unfiled' ? !item.folder : item.folder === folderId)) && sceneMatches(item, filter, compositions.data)
+    ? isInFolder(item) && sceneMatches(item, filter, compositions.data)
     : !query || (item.id + ' ' + item.name + ' ' + (item.group ?? '')).toLowerCase().includes(query));
   const groups = [...new Set(allItems.map((item) => item.group ?? '').filter(Boolean))];
   const targets = rules.data?.targets ?? [];
@@ -141,6 +155,10 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
   }, [selected, items.data]);
   // The item being edited differs from what is stored (a new one always does) until it is saved.
   const stored = draft ? items.data?.[draft.id] : undefined;
+  const draftIsNew = !!draft && !stored;
+  useEffect(() => {
+    if (isScene && draftIsNew) nameInput.current?.focus();
+  }, [isScene, draftIsNew, draft?.id]);
   // Deployment codes may repeat (decision 0023); the editor names the other expressions with the same code.
   const sameCode =
     kind === 'expressions' && draft?.code?.trim()
@@ -179,7 +197,7 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
   }, [request, items.data]);
 
   async function save() {
-    if (!draft || (draft.moss_layout && mossInvalid)) return;
+    if (!draft || (isScene && !draft.name.trim()) || (draft.moss_layout && mossInvalid)) return;
     const sent = draft;
     const sentSelection = selected;
     const { id, scope, ...item } = sent;
@@ -195,6 +213,7 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
       qc.setQueryData(key, result);
       setConflict((current) => current === id ? null : current);
       const saved = result[id];
+      if (isScene && saved) toast({ text: t('scene.saved', { name: sceneName(saved.name) }) });
       // Typing on, or opening another item, while the save was on its way wins over the answer.
       setSelected((current) => (current === sentSelection ? id : current));
       setDraft((current) => afterRevisionSave(current, sent, saved ? { ...saved, scope: saved.scope ?? 'global' } : null));
@@ -223,8 +242,8 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
 
   function create() {
     if (dirty && !confirm(t('lib.discard_confirm'))) return;
-    const name = prompt(t('lib.new_name'))?.trim();
-    if (!name) return;
+    const name = isScene ? '' : prompt(t('lib.new_name'))?.trim();
+    if (name === undefined || (!isScene && !name)) return;
     const ident = crypto.randomUUID();
     const folder = folderList.find((entry) => entry.id === folderId);
     const blank: Item & { scope: 'global' | 'work' } = {
@@ -256,34 +275,65 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
 
   function duplicate() {
     if (!draft) return;
-    const name = prompt(t('lib.new_name'), sceneName(draft.name))?.trim();
-    if (!name) return;
+    const name = t('scene.copy_name', { name: sceneName(draft.name) });
     const id = crypto.randomUUID();
     setConflict(null);
     setSelected(id);
     setDraft({ ...draft, ...visibility, ...tags, id, name, composition: undefined, code: '', revision: undefined, overrides: false });
   }
 
-  return (
-    <>
+  function closeEditor() {
+    if (dirty && !confirm(t('lib.discard_confirm'))) return;
+    setSelected(null);
+    setDraft(null);
+    setConflict(null);
+  }
+
+  async function remove(item: Item, original?: Item) {
+    if (deletingBusy) return;
+    setDeletingBusy(true);
+    const url = '/api/image/library/' + kind + '/' + item.id;
+    const params = new URLSearchParams({ work: workId, scope: item.scope ?? 'global', revision: item.revision ?? '' });
+    try {
+      const result = await del<Record<string, Item>>(url + '?' + params);
+      qc.setQueryData(key, result);
+      setChecked((ids) => ids.filter((id) => id !== item.id));
+      setSelected((id) => id === item.id ? null : id);
+      setDraft((current) => current?.id === item.id ? null : current);
+      setDeleting(undefined);
+      if (original) {
+        toast({ text: t('scene.deleted', { name: sceneName(original.name) }), action: {
+          label: t('scene.undo_delete'),
+          run: async () => {
+            try {
+              const restored = await put<Record<string, Item>>(url, {
+                work: workId, scope: original.scope ?? 'global', item: original, revision: result[item.id]?.revision,
+              });
+              qc.setQueryData(key, restored);
+              toast({ text: t('scene.restored', { name: sceneName(original.name) }) });
+            } catch (err) { fail(err); }
+          },
+        } });
+      }
+    } catch (err) {
+      if (err instanceof ApiError && err.status === 409) {
+        setDeleting(undefined);
+        setConflict(item.id);
+        await items.refetch();
+      }
+      fail(err);
+    } finally { setDeletingBusy(false); }
+  }
+
+  const visibleIds = new Set(list.map((item) => item.id));
+  const exportAll = allItems.length ? '/api/image/library-share/' + kind + '/export?work=' + encodeURIComponent(workId) : undefined;
+  const exportSelected = checked.length && exportAll ? exportAll + '&ids=' + checked.join(',') : exportAll;
+
+  const renderList = (selectionTools?: ReactNode) => (
       <div className="image-lib-list">
-        {isScene && <SceneFolders
-          workId={workId} folders={folderList} folderId={folderId} items={allItems} checked={checked}
-          canDiscard={() => !dirty || !draft || !checked.includes(draft.id) || confirm(t('lib.discard_confirm'))}
-          onFolder={(id) => { setFolderId(id); setChecked([]); }}
-          onMove={(result: Record<string, Item>) => {
-            qc.setQueryData(key, result);
-            setDraft((current) => {
-              if (current !== draft || !current || !checked.includes(current.id)) return current;
-              const next = result[current.id];
-              return next ? { ...next, scope: next.scope ?? 'global' } : null;
-            });
-            setChecked([]);
-          }}
-        />}
         <div className="row pad" style={{ paddingBottom: 4 }}>
           <input className="grow" aria-label={t(isScene ? 'scene.search' : 'lib.filter')} placeholder={t(isScene ? 'scene.search' : 'lib.filter')} value={filter} onChange={(e) => setFilter(e.target.value)} />
-          <button onClick={create}>+</button>
+          <button className={isScene ? 'primary' : undefined} onClick={create}>{isScene ? t('scene.new') : '+'}</button>
         </div>
         <label className="row pad small" style={{ paddingTop: 0, paddingBottom: 4 }}>
           <span className="muted">{t('lib.filter_service')}</span>
@@ -295,21 +345,17 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
           </select>
         </label>
         <div className="row pad small" style={{ paddingTop: 0, paddingBottom: 4, gap: 6 }}>
-          <a
-            className={`button small${Object.keys(items.data ?? {}).length ? '' : ' disabled'}`}
-            href={
-              Object.keys(items.data ?? {}).length
-                ? `/api/image/library-share/${kind}/export?work=${workId}${checked.length ? `&ids=${checked.join(',')}` : ''}`
-                : undefined
-            }
+          {(!isScene || checked.length === 0) && <a
+            className={exportAll ? 'button small' : 'button small disabled'}
+            href={exportSelected}
             title={t('lib.share.export_hint')}
           >
             {checked.length ? t('lib.share.export_checked', { n: checked.length }) : t('lib.share.export_all')}
-          </a>
+          </a>}
           <button className="small" onClick={() => fileInput.current?.click()}>
             {t('lib.share.import')}
           </button>
-          {checked.length > 0 && (
+          {!isScene && checked.length > 0 && (
             <button className="small" onClick={() => setChecked([])}>
               {t('lib.share.uncheck')}
             </button>
@@ -331,9 +377,10 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
             }}
           />
         </div>
-        {byGroup(list).map(({ group, items: grouped }) => (
+        {selectionTools && <div className="scene-selection-wrap">{selectionTools}</div>}
+        {(isScene ? [{ group: '', items: list }] : byGroup(list)).map(({ group, items: grouped }) => (
           <div key={group || '-'}>
-            {(group || groups.length > 0) && <div className="lib-group-title">{group || t('lib.no_group')}</div>}
+            {!isScene && (group || groups.length > 0) && <div className="lib-group-title">{group || t('lib.no_group')}</div>}
             {grouped.map((item) => (
               <div key={item.id} className={`list-row${selected === item.id ? ' sel' : ''}`} onClick={() => pick(item.id)}>
                 <input
@@ -341,10 +388,12 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
                   checked={checked.includes(item.id)}
                   onClick={(e) => e.stopPropagation()}
                   onChange={(e) => setChecked(e.target.checked ? [...checked, item.id] : checked.filter((i) => i !== item.id))}
-                  aria-label={t('lib.share.check')}
+                  aria-label={isScene ? t('scene.select', { name: sceneName(item.name) }) : t('lib.share.check')}
                 />
                 <span className="grow">
-                  <span title={isScene ? undefined : item.id} style={{ overflowWrap: 'anywhere' }}>{isScene ? sceneName(item.name) : displayName(item)}</span>
+                  {isScene ? <button className="scene-item-name" type="button" onClick={(e) => { e.stopPropagation(); pick(item.id); }}>
+                    <span>{sceneName(item.name)}</span>
+                  </button> : <span title={item.id} style={{ overflowWrap: 'anywhere' }}>{displayName(item)}</span>}
                   {isScene && <span className="faint small" title={item.id} aria-label={t('scene.id')}> ⓘ</span>}
                   {!isScene && nameIdHint(item, allItems) && <span className="faint mono small" title={item.id}> ({nameIdHint(item, allItems)})</span>}
                   {kind === 'expressions' && item.code && <span className="chip small mono" title={t('lib.code')}>{item.code}</span>}
@@ -372,14 +421,40 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
           />
         )}
       </div>
-      <div className="image-lib-edit pad col">
+  );
+
+  return (
+    <>
+        {isScene ? <SceneFolders
+          workId={workId} folders={folderList} folderId={folderId} items={allItems} checked={checked}
+          visibleIds={visibleIds} exportUrl={exportSelected} clearSelection={() => setChecked([])}
+          canDiscard={() => !dirty || !draft || !checked.includes(draft.id) || confirm(t('lib.discard_confirm'))}
+          onFolder={(id, resetFilters) => {
+            setFolderId(id);
+            setChecked([]);
+            if (resetFilters) { setFilter(''); onServiceChange(''); }
+          }}
+          onMove={(result: Record<string, Item>) => {
+            qc.setQueryData(key, result);
+            if (draft && checked.includes(draft.id) && draftRef.current === draft) {
+              const next = result[draft.id];
+              if (next && isInFolder(next)) setDraft({ ...next, scope: next.scope ?? 'global' });
+              else { setSelected(null); setDraft(null); }
+            }
+            setChecked([]);
+          }}
+        >
+          {renderList}
+        </SceneFolders> : renderList()}
+      <div className={'image-lib-edit pad col' + (isScene && draft ? ' scene-editor--open' : '')}>
         {!draft ? (
           <p className="faint">{t(`lib.about.${kind}`)}</p>
         ) : (
           <>
-            <div className="row">
+            {isScene && <button className="scene-editor-back" onClick={closeEditor}>{t('scene.back_to_list')}</button>}
+            <div className="row scene-editor-header">
               <div className="col grow" style={{ minWidth: 0, gap: 2 }}>
-                <strong title={isScene ? undefined : draft.id} style={{ overflowWrap: 'anywhere' }}>{isScene ? sceneName(draft.name) : displayName(draft)}</strong>
+                <strong title={isScene ? undefined : draft.id} style={{ overflowWrap: 'anywhere' }}>{isScene ? (draftIsNew && !draft.name ? t('scene.new') : sceneName(draft.name)) : displayName(draft)}</strong>
                 <span className="faint small" style={{ overflowWrap: 'anywhere' }}>
                   {!isScene && nameIdHint(draft, allItems) && <span className="mono" title={draft.id}>{nameIdHint(draft, allItems)} · </span>}{t(`lib.scope.${draft.scope}`)}
                   {draft.overrides && <> · {t('lib.overrides')}</>}
@@ -396,7 +471,7 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
             {movingToGlobal && <span className="faint small">{t('lib.scope_move_hint')}</span>}
             <label className="col" style={{ gap: 2 }}>
               <span className="muted">{t('lib.name')}</span>
-              <input value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
+              <input ref={nameInput} value={draft.name} onChange={(e) => setDraft({ ...draft, name: e.target.value })} />
             </label>
             <label className="col" style={{ gap: 2 }}>
               <span className="muted">{t(isScene ? 'scene.prompt' : kind === 'common' && draft.target === 'negative' ? 'lib.negative_tags' : 'lib.prompt')}</span>
@@ -491,7 +566,7 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
                 </select>
               </label>
             )}
-            <label className="col" style={{ gap: 2 }}>
+            {!isScene && <label className="col" style={{ gap: 2 }}>
               <span className="muted">{t('lib.group')}</span>
               <input list={`lib-groups-${kind}`} value={draft.group ?? ''} placeholder={t('lib.group_hint')} onChange={(e) => setDraft({ ...draft, group: e.target.value })} />
               <datalist id={`lib-groups-${kind}`}>
@@ -499,7 +574,7 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
                   <option key={g} value={g} />
                 ))}
               </datalist>
-            </label>
+            </label>}
             <div className="col" style={{ gap: 2 }}>
               <span className="muted">{t('lib.targets')}</span>
               <div className="row" style={{ flexWrap: 'wrap' }}>
@@ -518,33 +593,34 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
               </div>
               <span className="faint small">{t('lib.targets_all')}</span>
             </div>
-            <div className="row">
+            <div className={'row' + (isScene ? ' scene-editor-actions' : '')}>
               {conflict === draft.id && (
                 <button onClick={reloadConflict}>{t('lib.reload_conflict')}</button>
               )}
-              <button className="primary" disabled={!!draft.moss_layout && mossInvalid} onClick={save}>
+              <button className="primary" disabled={(isScene && !draft.name.trim()) || (!!draft.moss_layout && mossInvalid)} onClick={save}>
                 {t('common.save')}
               </button>
-              {draft.scope && items.data?.[draft.id]?.scope === draft.scope && (
-                <button
-                  className="danger"
-                  onClick={async () => {
-                    if (!confirm(t('lib.delete_confirm', { id: isScene ? sceneName(draft.name) : draft.id }))) return;
-                    try {
-                      qc.setQueryData(key, await del(`/api/image/library/${kind}/${draft.id}?scope=${draft.scope}&work=${workId}&revision=${encodeURIComponent(draft.revision ?? "")}`));
-                      setSelected(null);
-                    } catch (err) {
-                      fail(err);
-                    }
-                  }}
-                >
-                  {t('common.delete')}
-                </button>
+              {isScene && draftIsNew && <button onClick={closeEditor}>{t('common.cancel')}</button>}
+              {stored?.scope === draft.scope && (
+                <button className="danger" onClick={() => {
+                  if (isScene) setDeleting(draft);
+                  else if (confirm(t('lib.delete_confirm', { id: draft.id }))) void remove(draft);
+                }}>{t('common.delete')}</button>
               )}
             </div>
           </>
         )}
       </div>
+      {deleting && <Dialog title={t('scene.delete_title', { name: sceneName(deleting.name) })}
+        onClose={() => { if (!deletingBusy) setDeleting(undefined); }}
+        actions={<button className="danger" disabled={deletingBusy || usage.isPending}
+          onClick={() => remove(deleting, items.data?.[deleting.id])}>{t('common.delete')}</button>}>
+        <p>{t('scene.delete_hint')}</p>
+        {usage.isPending && <p>{t('scene.checking_links')}</p>}
+        {usage.isError && <p className="warn-text">{t('scene.links_unavailable')}</p>}
+        {references > 0 && <p className="warn-text">{t('scene.linked_images', { n: references })}</p>}
+        {deleting.code && <p>{t('scene.linked_code', { code: deleting.code })}</p>}
+      </Dialog>}
     </>
   );
 }

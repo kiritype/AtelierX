@@ -2,7 +2,7 @@ import { useQuery } from '@tanstack/react-query';
 import { get } from '../api';
 
 export type LibraryScope = 'global' | 'work';
-export type SceneFolder = { id: string; name: string; scope: LibraryScope; revision: string };
+export type SceneFolder = { id: string; name: string; scope: LibraryScope; revision: string; entry_count?: number };
 export type LegacySceneComposition = {
   name?: string;
   prompt?: string[];

@@ -3,19 +3,20 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ApiError, get, put } from '../../api';
+import { ApiError, del, get, put } from '../../api';
 import { t } from '../../i18n';
 import { UnsavedRegistry } from '../../lib/unsaved';
 import { TabScope } from '../Unsaved';
 import ImageLibrary from './ImageLibrary';
 
-vi.mock('../../api', async (original) => ({ ...await original<typeof import('../../api')>(), get: vi.fn(), put: vi.fn() }));
+vi.mock('../../api', async (original) => ({ ...await original<typeof import('../../api')>(), get: vi.fn(), put: vi.fn(), del: vi.fn() }));
 vi.mock('../TagInput', () => ({
   default: ({ values, onChange }: { values: string[]; onChange: (tags: string[]) => void }) => (
     <div data-tag-values={values.join(', ')}><button type="button" onClick={() => onChange([...values, 'new detail'])}>Add tag</button></div>
   ),
 }));
-vi.mock('../Toasts', () => ({ useToast: () => () => {} }));
+const { pushToast } = vi.hoisted(() => ({ pushToast: vi.fn() }));
+vi.mock('../Toasts', () => ({ useToast: () => pushToast }));
 vi.mock('./LibraryImport', () => ({ default: () => null }));
 
 let host: HTMLDivElement;
@@ -233,21 +234,27 @@ it('finds scenes by background tag and moves checked scenes between populated fo
     return [id, { ...initial, id, name: 'Scene ' + i, folder: i < 100 ? 'first' : 'second',
       prompt: i < 2 ? ['rooftop'] : ['cafe'] }];
   }));
-  const result = { ...scenes, 'scene-0': { ...scenes['scene-0'], folder: 'second' },
+  const result = { one: initial, ...scenes, 'scene-0': { ...scenes['scene-0'], folder: 'second' },
     'scene-1': { ...scenes['scene-1'], folder: 'second' } };
   await act(async () => {
-    qc.setQueryData(key, scenes);
+    qc.setQueryData(key, { one: initial, ...scenes });
     qc.setQueryData(['scene-folders', 'work'], folders);
   });
   await advance();
-  const folder = host.querySelector<HTMLSelectElement>('.image-lib-list select')!;
-  expect(folder.options[2].text).toContain('(100)');
-  expect(folder.options[3].text).toContain('(50)');
-  await act(async () => {
-    folder.value = 'first';
-    folder.dispatchEvent(new Event('change', { bubbles: true }));
-  });
+  const folderButtons = () => [...host.querySelectorAll<HTMLButtonElement>('.scene-tree-panel .scene-folder-row')];
+  const folderButton = (label: string) => folderButtons().find((button) => button.textContent?.startsWith(label))!;
+  expect(folderButton('My collection 1').textContent).toContain('100');
+  expect(folderButton('My collection 2').textContent).toContain('50');
+  const toggleWork = () => [...host.querySelectorAll<HTMLButtonElement>('.scene-tree-scope')]
+    .find((button) => button.textContent?.endsWith(t('scene.scope_work')))!;
+  await act(async () => toggleWork().click());
+  expect(folderButton('My collection 1')).toBeUndefined();
+  await act(async () => toggleWork().click());
+  await act(async () => folderButton('My collection 1').click());
+  expect(folderButton('My collection 1').getAttribute('aria-current')).toBe('location');
   expect(host.querySelectorAll('.image-lib-list .list-row')).toHaveLength(100);
+  await act(async () => libraryRows()[0].click());
+  expect(name().value).toBe('Scene 0');
   const search = host.querySelector<HTMLInputElement>('.image-lib-list input[placeholder]')!;
   await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'rooftop');
@@ -256,6 +263,9 @@ it('finds scenes by background tag and moves checked scenes between populated fo
   const checks = host.querySelectorAll<HTMLInputElement>('.image-lib-list .list-row input');
   expect(checks).toHaveLength(2);
   for (const check of checks) await act(async () => check.click());
+  await changeInput(search, 'Scene 0');
+  expect(libraryRows()).toHaveLength(1);
+  expect(host.querySelector('.scene-selection')?.textContent).toContain(t('scene.selected_hidden', { n: 1 }));
   const destination = host.querySelectorAll<HTMLSelectElement>('.image-lib-list select')[1];
   await act(async () => {
     destination.value = 'second';
@@ -266,8 +276,9 @@ it('finds scenes by background tag and moves checked scenes between populated fo
   expect(put).toHaveBeenLastCalledWith('/api/image/scene-folders/move', {
     work: 'work', scope: 'work', folder: 'second', revisions: { 'scene-0': 'old', 'scene-1': 'old' },
   });
-  expect(folder.options[2].text).toContain('(98)');
-  expect(folder.options[3].text).toContain('(52)');
+  expect(folderButton('My collection 1').textContent).toContain('98');
+  expect(folderButton('My collection 2').textContent).toContain('52');
+  expect(host.querySelector('.image-lib-edit strong')).toBeNull();
 });
 
 
@@ -292,4 +303,65 @@ it('shows existing scene tags in one field and saves one prompt without a compos
       composition: undefined, code: '001', suggest_slots: ['top'],
     }),
   }));
+});
+
+
+it('opens a new scene directly in the editor and requires an inline name', async () => {
+  await click(t('scene.new'));
+  const save = [...host.querySelectorAll<HTMLButtonElement>('button')].find((button) => button.textContent === t('common.save'))!;
+  expect(save.disabled).toBe(true);
+  expect(document.activeElement).toBe(name());
+  await edit('New scene');
+  expect(save.disabled).toBe(false);
+});
+
+
+it('reports linked assets before deletion and restores the original UUID and code on undo', async () => {
+  const scene = { ...initial, id: 'cafe', name: 'Cafe', code: '420' };
+  await act(async () => {
+    qc.setQueryData(key, { one: initial, cafe: scene });
+    qc.setQueryData(['scene-delete-usage', 'work', 'cafe'], { expressions: [{ id: 'cafe', count: 2 }] });
+  });
+  await advance();
+  await act(async () => libraryRows().find((row) => row.textContent?.includes('Cafe'))!.click());
+  await click(t('common.delete'));
+  expect(host.querySelector('.dialog')?.textContent).toContain(t('scene.linked_images', { n: 2 }));
+  expect(host.querySelector('.dialog')?.textContent).toContain(t('scene.linked_code', { code: '420' }));
+  vi.mocked(del).mockResolvedValueOnce({ one: initial });
+  await act(async () => host.querySelector<HTMLButtonElement>('.dialog .danger')!.click());
+  await advance();
+  expect(qc.getQueryData(key)).toEqual({ one: initial });
+  const undo = pushToast.mock.calls.at(-1)?.[0].action;
+  expect(undo.label).toBe(t('scene.undo_delete'));
+  vi.mocked(put).mockResolvedValueOnce({ one: initial, cafe: scene });
+  await act(async () => undo.run());
+  expect(put).toHaveBeenLastCalledWith('/api/image/library/expressions/cafe', {
+    work: 'work', scope: 'work', item: scene, revision: undefined,
+  });
+  expect(qc.getQueryData(key)).toEqual({ one: initial, cafe: scene });
+});
+
+
+it('matches old scene group names in search and leaves the common prompt group editable', async () => {
+  const scene = { ...initial, id: 'cafe', name: 'Cafe', group: 'Indoor scenes' };
+  const common = { ...initial, id: 'quality', name: 'Quality', group: 'Lighting' };
+  await act(async () => {
+    qc.setQueryData(key, { one: initial, cafe: scene });
+    qc.setQueryData(['image-lib', 'common', 'work'], { quality: common });
+  });
+  await advance();
+  const search = host.querySelector<HTMLInputElement>('.image-lib-list input.grow')!;
+  await changeInput(search, 'Indoor scenes');
+  expect(libraryRows()).toHaveLength(1);
+  await act(async () => libraryRows()[0].click());
+  expect(name().value).toBe('Cafe');
+  expect(host.querySelector('.lib-group-title')).toBeNull();
+  expect(host.querySelector('.image-lib-edit input[list]')).toBeNull();
+
+  const commonKind = [...host.querySelectorAll<HTMLElement>('.image-lib-kinds .tree-row')]
+    .find((row) => row.textContent?.trim() === t('lib.kind.common'))!;
+  await act(async () => commonKind.click());
+  await act(async () => libraryRows()[0].click());
+  expect(host.querySelector('.lib-group-title')?.textContent).toBe('Lighting');
+  expect(host.querySelector<HTMLInputElement>('.image-lib-edit input[list]')?.value).toBe('Lighting');
 });
