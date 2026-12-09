@@ -588,3 +588,55 @@ it('applies composition, expression and background from a scene without changing
     })]),
   }));
 });
+
+it('filters single scenes by folder and tags and never drops scenes whose folder is unknown or unloaded', async () => {
+  await act(async () => {
+    qc.setQueryData(['image-lib', 'expressions', 'synthetic'], {
+      cafe: { id: 'cafe', name: 'Cafe smile', folder: 'city', prompt: ['cafe', 'coffee'] },
+      rain: { id: 'rain', name: 'Rain walk', folder: 'weather', prompt: ['rain', 'umbrella'], group: 'Outdoor' },
+      orphan: { id: 'orphan', name: 'Orphan scene', folder: 'missing-folder', prompt: ['rooftop'] },
+    });
+    qc.setQueryData(['scene-folders', 'synthetic'], [
+      { id: 'city', name: 'City scenes', scope: 'work', revision: 'r1' },
+      { id: 'weather', name: 'Weather', scope: 'global', revision: 'r2' },
+    ]);
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  const materials = host.querySelector('.prompt-materials[aria-label="' + t('materials.title') + '"]')!;
+  const sceneSelect = [...materials.querySelectorAll('label')].find(el => el.textContent?.startsWith(t('materials.expression')))!.querySelector('select')!;
+  const folderSelect = [...materials.querySelectorAll('label')].find(el => el.textContent?.startsWith(t('scene.folders')))!.querySelector('select')!;
+  const search = materials.querySelector<HTMLInputElement>(`input[aria-label="${t('scene.search')}"]`)!;
+  const optionValues = () => [...sceneSelect.options].map(option => option.value).filter(Boolean);
+
+  // Unknown folder scene falls back to unfiled instead of disappearing.
+  expect(optionValues()).toEqual(['orphan', 'cafe', 'rain']);
+
+  // Filter by unfiled includes the orphan scene.
+  await act(async () => {
+    folderSelect.value = 'unfiled';
+    folderSelect.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(optionValues()).toEqual(['orphan']);
+
+  // Reset to all folders and search by legacy group/tag.
+  await act(async () => {
+    folderSelect.value = '';
+    folderSelect.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'Outdoor');
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(optionValues()).toEqual(['rain']);
+
+  // Apply the searched scene.
+  await act(async () => {
+    sceneSelect.value = 'rain';
+    sceneSelect.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await click(t('materials.apply_expression'));
+  await click(t('single.run'));
+  expect(post).toHaveBeenCalledWith('/api/works/synthetic/image/single', expect.objectContaining({
+    prompt_sources: expect.arrayContaining([expect.objectContaining({ kind: 'expression', id: 'rain', positive: 'rain, umbrella' })]),
+  }));
+});

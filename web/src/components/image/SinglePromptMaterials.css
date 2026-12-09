@@ -2,6 +2,8 @@
 .prompt-materials h4 { margin: 0; }
 .prompt-materials summary { cursor: pointer; padding-block: 4px; }
 .prompt-materials pre { white-space: pre-wrap; overflow-wrap: anywhere; font: 12px/1.5 var(--mono); }
+.prompt-material-filters { display: flex; gap: 8px; align-items: end; margin-top: 10px; flex-wrap: wrap; }
+.prompt-material-filters label, .prompt-material-filters input { flex: 1; min-width: 140px; }
 .prompt-material-picker { display: flex; gap: 8px; align-items: end; margin-block: 10px; flex-wrap: wrap; }
 .prompt-material-picker label { display: grid; gap: 4px; flex: 1; min-width: 150px; }
 .prompt-source-detail article { border-top: 1px solid var(--border); padding-block: 8px; }

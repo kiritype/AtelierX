@@ -3,10 +3,11 @@ import { useState } from 'react';
 import { ApiError, get } from '../../api';
 import { t, tm } from '../../i18n';
 import type { PromptSource } from '../../imageTypes';
-import { legacySceneComposition, scenePrompt, useSceneFolders, type SceneItem } from '../../lib/scenes';
+import { legacySceneComposition, sceneMatches, scenePrompt, useSceneFolders, type SceneItem } from '../../lib/scenes';
 import { useShotLibrary } from '../../lib/shots';
 import { fits } from '../../lib/fragments';
 import { cleanPrompt, replaceSource } from '../../lib/singlePromptSources';
+import { SceneFolderSelect } from './SceneFolders';
 import './SinglePromptMaterials.css';
 
 type Material = SceneItem & { id: string; targets?: string[] };
@@ -38,8 +39,18 @@ export default function SinglePromptMaterials({ workId, target, sources, change,
   const [character, setCharacter] = useState('');
   const { compositions } = useShotLibrary(workId);
   const folders = useSceneFolders(workId);
+  const folderList = folders.data ?? [];
+  const knownFolders = new Set(folderList.map((folder) => folder.id));
   const visible = Object.values(expressions.data ?? {}).filter((item) => fits(item, target));
+  const [sceneFolder, setSceneFolder] = useState('');
+  const [sceneQuery, setSceneQuery] = useState('');
+  const activeFolder = sceneFolder && (sceneFolder === 'unfiled' || knownFolders.has(sceneFolder)) ? sceneFolder : '';
+  const folderOf = (item: Material) => (item.folder && knownFolders.has(item.folder) ? item.folder : '');
+  const filtered = visible
+    .filter((item) => !activeFolder || (activeFolder === 'unfiled' ? !folderOf(item) : folderOf(item) === activeFolder))
+    .filter((item) => sceneMatches(item, sceneQuery, compositions.data));
   const [expression, setExpression] = useState('');
+  const activeExpression = filtered.some((item) => item.id === expression) ? expression : '';
   const [pending, setPending] = useState(false);
   const [error, setError] = useState('');
   const addCharacter = async () => {
@@ -54,7 +65,7 @@ export default function SinglePromptMaterials({ workId, target, sources, change,
     finally { setPending(false); }
   };
   const addExpression = () => {
-    const selected = expressions.data?.[expression];
+    const selected = expressions.data?.[activeExpression];
     if (!selected) return;
     const framing = legacySceneComposition(selected, compositions.data);
     const applied = framing && fits({ ...framing, id: selected.id, name: selected.name }, target) ? framing : undefined;
@@ -71,15 +82,20 @@ export default function SinglePromptMaterials({ workId, target, sources, change,
     {workId && <div className="prompt-material-picker"><label>{t('materials.character')}<select value={character} onChange={event => setCharacter(event.target.value)} disabled={pending}>
       <option value="">{t('materials.choose')}</option>{(Array.isArray(designs.data) ? designs.data : []).filter(item => item.has_design).map(item => <option key={item.id} value={item.id}>{item.name}</option>)}
     </select></label><button type="button" disabled={!character || pending} onClick={addCharacter}>{t('materials.apply_character')}</button></div>}
-    <div className="prompt-material-picker"><label>{t('materials.expression')}<select value={expression} onChange={event => setExpression(event.target.value)}>
-      <option value="">{t('materials.choose')}</option>{visible.filter((item) => !item.folder).map((item) => <option key={item.id} value={item.id}>{item.name || t('scene.unnamed')}</option>)}
-      {(folders.data ?? []).map((folder) => {
-        const items = visible.filter((item) => item.folder === folder.id);
+    {visible.length > 0 && <div className="prompt-material-filters">
+      {folderList.length > 0 && <SceneFolderSelect folders={folderList} items={visible} value={activeFolder} onChange={setSceneFolder} />}
+      <input type="search" aria-label={t('scene.search')} placeholder={t('scene.search')} value={sceneQuery} onChange={event => setSceneQuery(event.target.value)} />
+    </div>}
+    <div className="prompt-material-picker"><label>{t('materials.expression')}<select value={activeExpression} onChange={event => setExpression(event.target.value)}>
+      <option value="">{t('materials.choose')}</option>
+      {filtered.filter((item) => !folderOf(item)).map((item) => <option key={item.id} value={item.id}>{item.name || t('scene.unnamed')}</option>)}
+      {folderList.map((folder) => {
+        const items = filtered.filter((item) => folderOf(item) === folder.id);
         return items.length > 0 && <optgroup key={folder.id} label={folder.name}>
           {items.map((item) => <option key={item.id} value={item.id}>{item.name || t('scene.unnamed')}</option>)}
         </optgroup>;
       })}
-    </select></label><button type="button" disabled={!visible.some((item) => item.id === expression) || pending || (!!expressions.data?.[expression]?.composition && compositions.isPending)} onClick={addExpression}>{t('materials.apply_expression')}</button></div>
+    </select></label><button type="button" disabled={!activeExpression || pending || (!!expressions.data?.[activeExpression]?.composition && compositions.isPending)} onClick={addExpression}>{t('materials.apply_expression')}</button></div>
     {error && <p role="alert">{error}</p>}
     {openLibrary && <button type="button" className="ghost" onClick={openLibrary}>{t('materials.open_library')}</button>}
     <details className="prompt-source-detail"><summary>{t('materials.sources')}</summary>

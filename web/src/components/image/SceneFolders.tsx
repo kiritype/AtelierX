@@ -14,7 +14,7 @@ export function SceneFolderSelect({ folders, items, value, onChange }: {
   value: string;
   onChange: (id: string) => void;
 }) {
-  const counts = countByFolder(items);
+  const counts = countByFolder(items, folders);
   return <label className="col">{t('scene.folders')}
     <select value={value} onChange={(event) => onChange(event.target.value)}>
       <option value="">{t('scene.all')} ({items.length})</option>
@@ -29,10 +29,11 @@ export function SceneFolderSelect({ folders, items, value, onChange }: {
 const UNFILED = 'unfiled';
 const FOLDER_SCOPES: LibraryScope[] = ['work', 'global'];
 
-function countByFolder(items: { folder?: string }[]) {
+function countByFolder(items: { folder?: string }[], folders: SceneFolder[]) {
+  const known = new Set(folders.map((folder) => folder.id));
   const counts = new Map<string, number>();
   for (const item of items) {
-    const id = item.folder ?? UNFILED;
+    const id = item.folder && known.has(item.folder) ? item.folder : UNFILED;
     counts.set(id, (counts.get(id) ?? 0) + 1);
   }
   return counts;
@@ -62,7 +63,7 @@ export default function SceneFolders<T extends Entry>({
   const [folderDraft, setFolderDraft] = useState<{ name: string; scope: LibraryScope; original?: SceneFolder }>();
   const [removing, setRemoving] = useState<SceneFolder>();
   const [collapsed, setCollapsed] = useState<LibraryScope[]>([]);
-  const counts = countByFolder(items);
+  const counts = countByFolder(items, folders);
   const checkedIds = new Set(checked);
   const checkedItems = items.filter((item) => checkedIds.has(item.id));
   const hiddenCount = checkedItems.filter((item) => !visibleIds.has(item.id)).length;
