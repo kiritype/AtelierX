@@ -238,11 +238,6 @@ export default function ImageGenerate({ workId, openQueue, openItem, openSetting
   const scenes = availableExpressions;
   const folderScenes = scenes.filter((item) => !sceneFolder || (sceneFolder === 'unfiled' ? !item.folder : item.folder === sceneFolder));
   const shownScenes = folderScenes.filter((item) => sceneMatches(item, sceneFilter, compositions.data));
-  const ratings = rules.data?.ratings ?? [];
-  const byRating = [
-    ...ratings.map((rating) => ({ ...rating, items: shownScenes.filter((item) => item.rating === rating.id) })),
-    { id: '', name: '', items: shownScenes.filter((item) => !ratings.some((rating) => rating.id === item.rating)) },
-  ].filter((group) => group.items.length);
   const selectScenes = (items: LibItem[], on: boolean) => {
     const ids = new Set(items.map((item) => item.id));
     setExprs((current) => on ? [...new Set([...current, ...ids])] : current.filter((id) => !ids.has(id)));
@@ -321,33 +316,21 @@ export default function ImageGenerate({ workId, openQueue, openItem, openSetting
         <SceneFolderSelect folders={folders.data ?? []} items={scenes} value={sceneFolder} onChange={setSceneFolder} />
         <div className="row">
           <input className="grow" type="search" aria-label={t('scene.search')} placeholder={t('scene.search')} value={sceneFilter} onChange={(event) => setSceneFilter(event.target.value)} />
-          {sceneFolder && <label className="row">
-            <input type="checkbox" disabled={!folderScenes.length}
-              checked={folderScenes.length > 0 && folderScenes.every((item) => exprs.includes(item.id))}
-              onChange={(event) => selectScenes(folderScenes, event.target.checked)} />
-            {t('scene.select_folder')}
-          </label>}
+          <label className="row">
+            <input type="checkbox" disabled={!shownScenes.length}
+              checked={shownScenes.length > 0 && shownScenes.every((item) => exprs.includes(item.id))}
+              onChange={(event) => selectScenes(shownScenes, event.target.checked)} />
+            {sceneFolder && !sceneFilter.trim() ? t('scene.select_folder') : t('scene.select_shown')}
+          </label>
         </div>
-        {byRating.map((group) => (
-          <div key={group.id} className="col" style={{ gap: 2 }}>
-            {group.name && <label className="row faint" style={{ gap: 4 }}>
-              <input
-                type="checkbox"
-                checked={group.items.length > 0 && group.items.every((e) => exprs.includes(e.id))}
-                onChange={(event) => selectScenes(group.items, event.target.checked)}
-              />
-              {group.name}
-            </label>}
-            <div className="row" style={{ flexWrap: 'wrap', paddingLeft: 20 }}>
-              {group.items.map((e) => (
-                <label key={e.id} className="row" style={{ gap: 4 }}>
-                  <input type="checkbox" checked={exprs.includes(e.id)} onChange={(ev) => setExprs(toggle(exprs, e.id, ev.target.checked))} />
-                  {e.name.trim() || t('scene.unnamed')}
-                </label>
-              ))}
-            </div>
-          </div>
-        ))}
+        <div className="row" style={{ flexWrap: 'wrap' }}>
+          {shownScenes.map((e) => (
+            <label key={e.id} className="row" style={{ gap: 4 }}>
+              <input type="checkbox" checked={exprs.includes(e.id)} onChange={(ev) => setExprs(toggle(exprs, e.id, ev.target.checked))} />
+              {e.name.trim() || t('scene.unnamed')}
+            </label>
+          ))}
+        </div>
         </div>
         {!mossActive && <><div className="section-title">{t('gen.extras')}</div>
         <ShotResolution service={service} value={internet ? serviceSettings[service] ?? {} : settings}>

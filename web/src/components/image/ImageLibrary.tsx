@@ -252,7 +252,7 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
       prompt: [],
       negative: [],
       scope: folder?.scope ?? 'work',
-      ...(isScene ? { rating: rules.data?.ratings[0]?.id, folder: folder?.id } : {}),
+      ...(isScene ? { folder: folder?.id } : {}),
       ...(kind === 'common' ? { target: 'positive' as const, default: true } : {}),
       ...(kind === 'outfits' ? { slot: rules.data?.slots[0]?.id } : {}),
     };
@@ -492,26 +492,14 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
               </label>
             )}
             {kind === 'expressions' && (
-              <div className="row">
-                <label className="col" style={{ gap: 2 }}>
-                  <span className="muted">{t('lib.rating')}</span>
-                  <select value={draft.rating} onChange={(e) => setDraft({ ...draft, rating: e.target.value })}>
-                    {rules.data?.ratings.map((r) => (
-                      <option key={r.id} value={r.id}>
-                        {r.name}
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="col">{t('scene.folders')}
-                  <select value={draft.folder ?? ''} onChange={(e) => setDraft({ ...draft, folder: e.target.value || undefined })}>
-                    <option value="">{t('scene.unfiled')}</option>
-                    {folderList.filter((folder) => folder.scope === draft.scope).map((folder) => (
-                      <option key={folder.id} value={folder.id}>{folder.name}</option>
-                    ))}
-                  </select>
-                </label>
-              </div>
+              <label className="col">{t('scene.folders')}
+                <select value={draft.folder ?? ''} onChange={(e) => setDraft({ ...draft, folder: e.target.value || undefined })}>
+                  <option value="">{t('scene.unfiled')}</option>
+                  {folderList.filter((folder) => folder.scope === draft.scope).map((folder) => (
+                    <option key={folder.id} value={folder.id}>{folder.name}</option>
+                  ))}
+                </select>
+              </label>
             )}
             {kind === 'compositions' && draft.moss_layout && <MossLayoutEditor key={draft.id} batch workId={workId} value={draft.moss_layout} onChange={moss_layout => setDraft({ ...draft, moss_layout })} onInvalid={setMossInvalid} />}
             {(kind === 'compositions' || isScene) && (

@@ -338,3 +338,38 @@ def test_scene_migration_and_folder_move_preserve_prompt_and_deploy_path(unlocke
     assert [
         row['path'] for row in c.post('/api/image/deploy/plan', json=deploy).json()['rows']
     ] == original_paths
+
+
+def test_deploy_plan_filters_by_scene_folders_and_includes_unrated_scenes(unlocked):
+    c = unlocked
+    wid, _, _ = _setup(c)
+    _set_outfit_code(c, wid, 'uniform')
+    deploy = {'work': wid, 'target': 'main'}
+    smile_id = image_id(c, 'expressions', 'smile', wid)
+    laugh_id = image_id(c, 'expressions', 'laugh', wid)
+
+    folder = c.put('/api/image/scene-folders', json={'work': wid, 'scope': 'work', 'name': 'Daily'}).json()
+    fid = folder['id']
+    lib = c.get('/api/image/library/expressions', params={'work': wid}).json()
+    smile_item = {k: v for k, v in lib[smile_id].items() if k != 'rating'}
+    saved = c.put(
+        f'/api/image/library/expressions/{smile_id}',
+        json={
+            'work': wid,
+            'scope': 'work',
+            'revision': lib[smile_id]['revision'],
+            'item': {**smile_item, 'folder': fid},
+        },
+    )
+    assert saved.status_code == 200 and 'rating' not in saved.json()[smile_id]
+
+    all_rows = c.post('/api/image/deploy/plan', json=deploy).json()['rows']
+    assert {r['expression_id'] for r in all_rows} == {smile_id, laugh_id}
+
+    only_folder = c.post('/api/image/deploy/plan', json={**deploy, 'folders': [fid]}).json()['rows']
+    assert [r['expression_id'] for r in only_folder] == [smile_id]
+
+    only_unfiled = c.post('/api/image/deploy/plan', json={**deploy, 'folders': ['unfiled']}).json()['rows']
+    assert [r['expression_id'] for r in only_unfiled] == [laugh_id]
+
+    assert c.post('/api/image/deploy/plan', json={**deploy, 'folders': []}).json()['rows'] == []

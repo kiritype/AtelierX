@@ -3,6 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { get, post, put } from '../../api';
 import { t, msgText } from '../../i18n';
 import { useToast } from '../Toasts';
+import { useSceneFolders } from '../../lib/scenes';
 import { useReferenceNames } from './useReferenceNames';
 
 type Scope = { work?: string; character?: string; outfit?: string };
@@ -37,9 +38,11 @@ export function DeployUpload({ scope, close, fail, editCode }: {
     enabled: !!work,
   });
   const rules = useQuery<{ ratings: { id: string; name: string }[] }>({ queryKey: ['image-lib-rules'], queryFn: () => get('/api/image/library/rules') });
+  const sceneFolders = useSceneFolders(work, !!work);
   const [target, setTarget] = useState('');
   const [format, setFormat] = useState('');
   const [ratings, setRatings] = useState<string[] | null>(null); // null: every rating (the default)
+  const [folders, setFolders] = useState<string[] | null>(null); // null: every scene folder (the default)
   const [paths, setPaths] = useState<Record<string, string>>({});
   const [plan, setPlan] = useState<Plan | null>(null);
   const [busy, setBusy] = useState(false);
@@ -100,9 +103,11 @@ export function DeployUpload({ scope, close, fail, editCode }: {
     target,
     path_format: format,
     ratings,
+    ...(folders !== null ? { folders } : {}),
     paths: Object.fromEntries(Object.entries(paths).filter(([, v]) => v.trim())),
   });
   const noRatings = ratings !== null && ratings.length === 0;
+  const noFolders = folders !== null && folders.length === 0;
   const currentBody = JSON.stringify(body());
   const freshPlan = !!plan && !!planBody && JSON.stringify(planBody) === currentBody;
   function changed() {
@@ -237,15 +242,39 @@ export function DeployUpload({ scope, close, fail, editCode }: {
                 </label>
               ))}
             </div>
+            {(sceneFolders.data ?? []).length > 0 && (
+              <div className="row" style={{ flexWrap: 'wrap' }}>
+                <span className="muted small">{t('deploy.folders')}</span>
+                {[{ id: 'unfiled', name: t('scene.unfiled') }, ...(sceneFolders.data ?? [])].map((folder) => (
+                  <label key={folder.id} className="row" style={{ flexDirection: 'row', gap: 4 }}>
+                    <input
+                      type="checkbox"
+                      disabled={locked}
+                      checked={!folders || folders.includes(folder.id)}
+                      onChange={(e) => {
+                        const all = ['unfiled', ...(sceneFolders.data ?? []).map((x) => x.id)];
+                        const now = new Set(folders ?? all);
+                        if (e.target.checked) now.add(folder.id);
+                        else now.delete(folder.id);
+                        setFolders(now.size === all.length ? null : [...now]);
+                        changed();
+                      }}
+                    />
+                    {folder.name}
+                  </label>
+                ))}
+              </div>
+            )}
             <div className="notice col small">
               <span>{t('deploy.public_note')}</span>
               {chosen && /\.r2\.dev(\/|$)/i.test(chosen.public_url) && <span className="warn-text">{t('deploy.r2dev')}</span>}
             </div>
             <div className="row">
-              <button className="primary" disabled={busy || locked || !target || noRatings} onClick={() => { setRun(null); preview(); }}>
+              <button className="primary" disabled={busy || locked || !target || noRatings || noFolders} onClick={() => { setRun(null); preview(); }}>
                 {plan ? t('deploy.preview_again') : t('deploy.preview')}
               </button>
               {noRatings && <span className="warn-text small">{t('deploy.no_ratings')}</span>}
+              {noFolders && <span className="warn-text small">{t('deploy.no_folders')}</span>}
               {plan && (
                 <span className="faint small">
                   {STATUSES.filter((s) => plan.counts[s]).map((s) => `${t(`deploy.status.${s}`)} ${plan.counts[s]}`).join(' · ')}

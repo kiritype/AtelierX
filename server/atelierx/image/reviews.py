@@ -179,7 +179,7 @@ class ReviewStore:
         return out
 
     # --- listing ----------------------------------------------------------------------------------------------------
-    def list(self, params):
+    def list(self, params, *, scene_folder_of=None):
         """One page of the gallery with filters, newest first by default."""
         library_work = params.get('library_work')
         gallery = self.gallery.for_work(library_work) if library_work else self.gallery
@@ -205,6 +205,10 @@ class ReviewStore:
         folder = params.get('folder')
         if folder:
             items = [i for i in items if i['folder'] == folder or i['folder'].startswith(folder + '/')]
+        scene_folder = params.get('scene_folder')
+        if scene_folder and scene_folder_of is not None:
+            wanted = '' if scene_folder == 'unfiled' else scene_folder
+            items = [i for i in items if i['kind'] == 'image' and scene_folder_of(i) == wanted]
         # Images made after the first page loaded wait for a refresh, so paging stays stable.
         newer = sum(i['_mtime_ns'] > cutoff for i in items)
         items = [i for i in items if i['_mtime_ns'] <= cutoff]

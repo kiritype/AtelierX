@@ -77,7 +77,12 @@ def _adopted(runtime, images):
 
 def board(runtime, work):
     expressions = [
-        {'id': e['id'], 'name': e.get('name') or e['id'], 'rating': e.get('rating') or 'general'}
+        {
+            'id': e['id'],
+            'name': e.get('name') or e['id'],
+            'rating': e.get('rating') or 'general',
+            'folder': e.get('folder') or '',
+        }
         for e in library.items(runtime.paths, work, 'expressions').values()
     ]
     images = [

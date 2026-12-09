@@ -244,8 +244,9 @@ def clean_item(kind, item, rules):
     if kind == 'expressions':
         # Always written, '' when empty, so the default codes are filled only into items that never had one.
         out['code'] = clean_code(item.get('code'))
-        ratings = {r['id'] for r in rules['ratings']}
-        out['rating'] = item.get('rating') if item.get('rating') in ratings else rules['ratings'][0]['id']
+        rating = item.get('rating')
+        if isinstance(rating, str) and ITEM_ID.fullmatch(rating):
+            out['rating'] = rating
         if item.get('composition'):
             out['composition'] = str(item['composition'])
         folder = item.get('folder')

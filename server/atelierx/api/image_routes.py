@@ -664,7 +664,23 @@ async def tags_check(request):
 # --- gallery and review ---------------------------------------------------------------------------------------------
 async def gallery_list(request):
     runtime = _runtime(request)
-    return await call(runtime.reviews.list, dict(request.query_params))
+    params = dict(request.query_params)
+    if not params.get('scene_folder'):
+        return await call(runtime.reviews.list, params)
+
+    def listed():
+        works = {work.id: work for work in runtime.works.all()}
+        cache = {}
+
+        def scene_folder_of(item):
+            work_id = item.get('work_id') or ''
+            if work_id not in cache:
+                cache[work_id] = library.items(runtime.paths, works.get(work_id), 'expressions')
+            return str((cache[work_id].get(item.get('expression_id')) or {}).get('folder') or '')
+
+        return runtime.reviews.list(params, scene_folder_of=scene_folder_of)
+
+    return await call(listed)
 
 
 async def gallery_tree(request):

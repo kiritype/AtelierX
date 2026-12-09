@@ -365,3 +365,19 @@ it('matches old scene group names in search and leaves the common prompt group e
   expect(host.querySelector('.lib-group-title')?.textContent).toBe('Lighting');
   expect(host.querySelector<HTMLInputElement>('.image-lib-edit input[list]')?.value).toBe('Lighting');
 });
+
+it('omits rating input in the scene editor and saves new scenes without a rating field', async () => {
+  await act(async () => {
+    qc.setQueryData(['image-lib-rules'], { slots: [], ratings: [{ id: 'general', name: 'SFW' }, { id: 'explicit', name: 'NSFW' }], targets: [] });
+    qc.setQueryData(['scene-folders', 'work'], [{ id: 'f1', name: 'Indoor', scope: 'work', revision: 'r1' }]);
+  });
+  await advance();
+  await click(t('scene.new'));
+  expect(host.querySelector('.image-lib-edit')?.textContent).not.toContain(t('lib.rating'));
+  await edit('Quiet cafe');
+  vi.mocked(put).mockResolvedValueOnce({ one: initial });
+  await click(t('common.save'));
+  const sent = vi.mocked(put).mock.lastCall?.[1] as { item: Record<string, unknown> };
+  expect(sent.item.name).toBe('Quiet cafe');
+  expect(sent.item.rating).toBeUndefined();
+});
