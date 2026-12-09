@@ -640,3 +640,63 @@ it('filters single scenes by folder and tags and never drops scenes whose folder
     prompt_sources: expect.arrayContaining([expect.objectContaining({ kind: 'expression', id: 'rain', positive: 'rain, umbrella' })]),
   }));
 });
+
+it('queues multiple single images, warns on fixed seed, switches batch results, and cancels remaining jobs', async () => {
+  await edit(positive(), 'misty harbor');
+  const countField = host.querySelector<HTMLInputElement>(`input[aria-label="${t('single.count')}"]`)!;
+  const setField = async (input: HTMLInputElement, value: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+
+  // Invalid count disables run and shows range warning.
+  await setField(countField, '0');
+  expect(host.textContent).toContain(t('single.count_range'));
+  expect(button(t('single.run')).disabled).toBe(true);
+
+  await setField(countField, '51');
+  expect(host.textContent).toContain(t('single.count_range'));
+  expect(button(t('single.run')).disabled).toBe(true);
+
+  // Valid count=3 updates run label and warns when a fixed seed is set.
+  await setField(countField, '3');
+  expect(host.textContent).not.toContain(t('single.fixed_seed_warning'));
+  const seedField = host.querySelector<HTMLInputElement>('[data-setting="seed"] input')!;
+  await setField(seedField, '42');
+  expect(host.textContent).toContain(t('single.fixed_seed_warning'));
+  await setField(seedField, '-1');
+  expect(host.textContent).not.toContain(t('single.fixed_seed_warning'));
+
+  vi.mocked(post).mockImplementation(async (url, body) => {
+    if (url === '/api/works/synthetic/image/single') {
+      const n = (body as { count?: number }).count ?? 1;
+      const ids = Array.from({ length: n }, (_, i) => `batch-${i + 1}`);
+      const actual = { positive: 'misty harbor', negative: '', settings: { family: 'anima' } };
+      const req = { ...actual, service: 'comfyui' as const, preset_id: '' };
+      rows = [
+        { id: ids[0], status: 'done', created_at: '2026-12-09', service: 'comfyui', seed: 11, path: '_single/synthetic/1.png', image_url: '/img/1.png', request: req, actual },
+        { id: ids[1], status: 'running', created_at: '2026-12-09', service: 'comfyui', seed: 22, request: req, actual },
+        { id: ids[2], status: 'queued', created_at: '2026-12-09', service: 'comfyui', seed: 33, request: req, actual },
+      ];
+      return { job_id: ids[0], job_ids: ids, count: n };
+    }
+    if (url.endsWith('/cancel')) return { ok: true };
+    throw new Error('Unexpected POST ' + url);
+  });
+
+  await click(t('single.run_count', { n: 3 }));
+  expect(post).toHaveBeenCalledWith('/api/works/synthetic/image/single', expect.objectContaining({ count: 3, positive: 'misty harbor' }));
+  await vi.waitFor(() => expect(host.textContent).toContain(t('single.batch_progress', { done: 1, total: 3 })));
+
+  // Switch to the second result via batch pill and cancel all remaining active jobs.
+  const pills = [...host.querySelectorAll<HTMLButtonElement>('.single-batch-pill')];
+  expect(pills).toHaveLength(3);
+  await act(async () => pills[1].click());
+  expect(pills[1].getAttribute('aria-pressed')).toBe('true');
+
+  const cancelAll = host.querySelector<HTMLButtonElement>('.single-batch-head button')!;
+  expect(cancelAll.textContent).toBe(t('single.cancel_all', { n: 2 }));
+  await act(async () => cancelAll.click());
+  expect(post).toHaveBeenCalledWith('/api/image/jobs/batch-2/cancel');
+  expect(post).toHaveBeenCalledWith('/api/image/jobs/batch-3/cancel');
+});
