@@ -3,10 +3,13 @@ import { useId, useState, type ReactNode } from 'react';
 import { ApiError, get, post } from '../../api';
 import type { MossTemplate, ReferenceEmotionComposition, ReferenceEmotionPreview, ReferenceEmotionSelection } from '../../imageTypes';
 import { t, tm } from '../../i18n';
-import { byGroup, fits, type Fragment } from '../../lib/fragments';
+import { fits, type Fragment } from '../../lib/fragments';
+import { sceneMatches, useSceneFolders, type SceneItem } from '../../lib/scenes';
+import { SceneFolderSelect } from './SceneFolders';
 
 const endpoint = '/api/image/reference/emotions';
 type Preview = ReferenceEmotionPreview & { key: string };
+type SceneFragment = Fragment & SceneItem;
 
 export default function ReferenceEmotions({ family, shown, active, ready, busy, readiness, enqueue, openQueue }: {
   family: ReferenceEmotionSelection['family'];
@@ -19,12 +22,15 @@ export default function ReferenceEmotions({ family, shown, active, ready, busy, 
   openQueue: () => void;
 }) {
   const id = useId();
-  const expressions = useQuery<Record<string, Fragment>>({
+  const expressions = useQuery<Record<string, SceneFragment>>({
     queryKey: ['image-lib', 'expressions', undefined],
     queryFn: () => get('/api/image/library/expressions'),
     enabled: active && shown,
   });
+  const folders = useSceneFolders(undefined, active && shown);
   const [chosen, setChosen] = useState<string[]>([]);
+  const [sceneFolder, setSceneFolder] = useState('');
+  const [sceneFilter, setSceneFilter] = useState('');
   const [mode, setMode] = useState<ReferenceEmotionComposition['mode']>('none');
   const [compositionId, setCompositionId] = useState('');
   const [preview, setPreview] = useState<Preview | null>(null);
@@ -35,7 +41,15 @@ export default function ReferenceEmotions({ family, shown, active, ready, busy, 
     queryFn: () => get('/api/image/library/compositions'),
     enabled: active && shown && mode === 'library',
   });
+  const folderList = folders.data ?? [];
+  const knownFolders = new Set(folderList.map((folder) => folder.id));
+  const activeFolder = sceneFolder && (sceneFolder === 'unfiled' || knownFolders.has(sceneFolder)) ? sceneFolder : '';
+  const folderOf = (item: SceneFragment) => (item.folder && knownFolders.has(item.folder) ? item.folder : '');
   const expressionChoices = Object.values(expressions.data ?? {}).filter(item => fits(item, family));
+  const shownChoices = expressionChoices
+    .filter(item => !activeFolder || (activeFolder === 'unfiled' ? !folderOf(item) : folderOf(item) === activeFolder))
+    .filter(item => sceneMatches(item, sceneFilter, compositions.data));
+  const shownIds = new Set(shownChoices.map(item => item.id));
   const compositionChoices = Object.values(compositions.data ?? {}).filter(item => !item.moss_layout && fits(item, family));
   const selectedComposition = compositionChoices.find(item => item.id === compositionId);
   const selection: ReferenceEmotionSelection = {
@@ -43,6 +57,7 @@ export default function ReferenceEmotions({ family, shown, active, ready, busy, 
     expression_ids: expressionChoices.filter(item => chosen.includes(item.id)).map(item => item.id),
     composition: mode === 'library' ? { mode, id: selectedComposition?.id ?? '' } : { mode },
   };
+  const hiddenSelected = selection.expression_ids.filter(exprId => !shownIds.has(exprId)).length;
   const key = JSON.stringify(selection);
   const currentPreview = preview?.key === key ? preview : null;
   const canPreview = !!selection.expression_ids.length && !expressions.isError
@@ -52,6 +67,12 @@ export default function ReferenceEmotions({ family, shown, active, ready, busy, 
   function clearPreview() {
     setPreview(null);
     setError(null);
+  }
+
+  function selectScenes(items: SceneFragment[], on: boolean) {
+    const ids = new Set(items.map(item => item.id));
+    setChosen(current => on ? [...new Set([...current, ...ids])] : current.filter(value => !ids.has(value)));
+    clearPreview();
   }
 
   async function review() {
@@ -81,19 +102,29 @@ export default function ReferenceEmotions({ family, shown, active, ready, busy, 
       {expressions.isPending ? <p className="faint small" role="status">{t('reference.emotions_loading')}</p>
         : expressions.error ? <p role="alert" className="warn-text">{expressions.error instanceof ApiError ? tm(expressions.error.msg) : String(expressions.error)}</p>
           : !expressionChoices.length ? <p className="faint small">{t('reference.emotions_none_available')}</p>
-            : <div className="reference-emotion-options">
-              {byGroup(expressionChoices).map(group => <div key={group.group} className="reference-emotion-group">
-                {group.group && <strong>{group.group}</strong>}
-                <div className="reference-emotion-choices">
-                  {group.items.map(item => <label key={item.id}>
+            : <div className="col reference-emotion-picker">
+              {folderList.length > 0 && <SceneFolderSelect folders={folderList} items={expressionChoices} value={activeFolder} onChange={setSceneFolder} />}
+              <div className="row reference-emotion-toolbar">
+                <input className="grow" type="search" aria-label={t('scene.search')} placeholder={t('scene.search')} value={sceneFilter} onChange={event => setSceneFilter(event.target.value)} />
+                <label className="row">
+                  <input type="checkbox" disabled={!shownChoices.length}
+                    checked={shownChoices.length > 0 && shownChoices.every(item => chosen.includes(item.id))}
+                    onChange={event => selectScenes(shownChoices, event.target.checked)} />
+                  {activeFolder && !sceneFilter.trim() ? t('scene.select_folder') : t('scene.select_shown')}
+                </label>
+              </div>
+              {hiddenSelected > 0 && <p className="warn-text small" role="status">{t('scene.selected_hidden', { n: hiddenSelected })}</p>}
+              <div className="reference-emotion-options">
+                {shownChoices.length > 0 ? <div className="reference-emotion-choices">
+                  {shownChoices.map(item => <label key={item.id}>
                     <input type="checkbox" checked={chosen.includes(item.id)} onChange={event => {
                       const checked = event.target.checked;
                       setChosen(current => checked ? [...current, item.id] : current.filter(value => value !== item.id));
                       clearPreview();
-                    }} />{item.name}
+                    }} />{item.name.trim() || t('scene.unnamed')}
                   </label>)}
-                </div>
-              </div>)}
+                </div> : <p className="faint small">{t('lib.empty')}</p>}
+              </div>
             </div>}
     </fieldset>
     <fieldset>

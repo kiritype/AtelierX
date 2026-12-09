@@ -37,6 +37,8 @@
 }
 .reference-emotions legend { padding-inline: 4px; font-weight: 600; }
 .reference-emotions fieldset p { margin: 4px 0; }
+.reference-emotion-picker { gap: 8px; }
+.reference-emotion-toolbar { gap: 8px; align-items: center; }
 .reference-emotion-options, .reference-emotion-group { display: grid; gap: 8px; }
 .reference-emotion-options { max-height: 240px; overflow: auto; }
 .reference-emotion-choices { display: flex; flex-wrap: wrap; gap: 8px 16px; }
