@@ -738,3 +738,37 @@ it('filters reference emotions by scene folder and tags while keeping hidden sel
     composition: { mode: 'none' },
   });
 });
+
+
+it('keeps Enter in the emotion search from submitting a reviewed batch', async () => {
+  standaloneDraft = { reference };
+  vi.mocked(post).mockResolvedValueOnce({
+    revision: 'reviewed', rows: [{ expression_id: 'happy', expression_name: 'Happy', positive: 'smile', negative: '' }],
+  });
+  await render(true, null);
+  await vi.waitFor(() => expect(button(t('reference.emotions_mode'))).toBeTruthy());
+  await act(async () => button(t('reference.emotions_mode')).click());
+  const form = host.querySelector<HTMLFormElement>('form.reference-emotions')!;
+  const choices = '.reference-emotion-choices input[type="checkbox"]';
+  await vi.waitFor(() => expect(form.querySelectorAll(choices)).toHaveLength(2));
+  await act(async () => form.querySelector<HTMLInputElement>(choices)!.click());
+  await act(async () => button(t('reference.emotions_preview_action')).click());
+  const queue = button(t('reference.emotions_queue'));
+  await vi.waitFor(() => expect(queue.disabled).toBe(false));
+
+  const search = form.querySelector<HTMLInputElement>('input[type="search"]')!;
+  await changeText(search, 'Sad');
+  expect(form.textContent).toContain(t('scene.selected_hidden', { n: 1 }));
+  search.focus();
+  await act(async () => {
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    // Synthetic key events omit the browser's implicit submit via the default submit button.
+    if (search.dispatchEvent(enter)) {
+      const defaultSubmit = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+      if (defaultSubmit) defaultSubmit.click();
+      else form.requestSubmit();
+    }
+  });
+  expect(vi.mocked(post).mock.calls.map(([url]) => url)).toEqual([emotionEndpoint + '/preview']);
+  expect(queue.disabled).toBe(false);
+});

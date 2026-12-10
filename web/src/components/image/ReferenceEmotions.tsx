@@ -89,14 +89,15 @@ export default function ReferenceEmotions({ family, shown, active, ready, busy, 
     }
   }
 
-  return <form className="single-form reference-emotions" hidden={!shown} onSubmit={event => {
-    event.preventDefault();
+  function queuePreview() {
     if (!canQueue || !currentPreview) return;
     enqueue(selection, currentPreview.revision, message => {
       setPreview(current => current === currentPreview ? null : current);
       setError({ key, text: message });
     });
-  }}>
+  }
+
+  return <form className="single-form reference-emotions" hidden={!shown} onSubmit={event => event.preventDefault()}>
     <fieldset>
       <legend>{t('reference.emotions_expressions')}</legend>
       {expressions.isPending ? <p className="faint small" role="status">{t('reference.emotions_loading')}</p>
@@ -172,7 +173,7 @@ export default function ReferenceEmotions({ family, shown, active, ready, busy, 
     </section>
     {readiness}
     <div className="row reference-actions">
-      <button type="submit" className="primary" disabled={!canQueue}>
+      <button type="button" className="primary" disabled={!canQueue} onClick={queuePreview}>
         {t('reference.emotions_queue')}
       </button>
       <button type="button" className="ghost" onClick={openQueue}>{t('image_menu.queue')}</button>
