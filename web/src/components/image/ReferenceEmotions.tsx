@@ -39,7 +39,7 @@ export default function ReferenceEmotions({ family, shown, active, ready, busy, 
   const compositions = useQuery<Record<string, MossTemplate>>({
     queryKey: ['image-lib', 'compositions', undefined],
     queryFn: () => get('/api/image/library/compositions'),
-    enabled: active && shown && mode === 'library',
+    enabled: active && shown && (mode === 'library' || Boolean(sceneFilter.trim())),
   });
   const folderList = folders.data ?? [];
   const knownFolders = new Set(folderList.map((folder) => folder.id));

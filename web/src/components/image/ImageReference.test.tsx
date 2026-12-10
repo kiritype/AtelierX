@@ -772,3 +772,26 @@ it('keeps Enter in the emotion search from submitting a reviewed batch', async (
   expect(vi.mocked(post).mock.calls.map(([url]) => url)).toEqual([emotionEndpoint + '/preview']);
   expect(queue.disabled).toBe(false);
 });
+
+it('finds an emotion by a linked composition tag on a cold cache', async () => {
+  standaloneDraft = { reference };
+  const baseGet = vi.mocked(get).getMockImplementation()!;
+  vi.mocked(get).mockImplementation(async url => {
+    if (url === '/api/image/library/expressions') return {
+      smile: { id: 'smile', name: 'Smile', prompt: ['smiling'], composition: 'dock' },
+      frown: { id: 'frown', name: 'Frown' },
+    };
+    if (url === '/api/image/library/compositions') return {
+      dock: { id: 'dock', name: 'Dock', prompt: ['harbor lights'] },
+    };
+    return baseGet(url);
+  });
+  await render(true, null);
+  await vi.waitFor(() => expect(button(t('reference.emotions_mode'))).toBeTruthy());
+  await act(async () => button(t('reference.emotions_mode')).click());
+  const form = host.querySelector<HTMLFormElement>('form.reference-emotions')!;
+  await vi.waitFor(() => expect(form.querySelectorAll('.reference-emotion-options label')).toHaveLength(2));
+  await act(async () => form.querySelector<HTMLInputElement>('input[value="linked"]')!.click());
+  await changeText(form.querySelector<HTMLInputElement>('input[type="search"]')!, 'harbor lights');
+  await vi.waitFor(() => expect([...form.querySelectorAll('.reference-emotion-options label')].map(el => el.textContent)).toEqual(['Smile']));
+});
