@@ -134,11 +134,17 @@ def test_compress_mock_flow(unlocked):
     assert j['status'] == 'done', j
     draft = c.get(f'/api/works/{wid}/drafts/{j["result"]["draft"]}').json()
     assert len(draft['candidates']) == 2 and draft['blocks']
+    draft_url = f'/api/works/{wid}/drafts/{draft["id"]}'
+    composition = {'choice': {'1': 0}, 'edits': {'1': '검토용 편집'}}
+    assert c.put(f'{draft_url}/composition', json=composition).is_success
     text = '\n\n'.join(b['text'] for b in draft['candidates'][0]['blocks'])
     result = c.post(
         f'/api/works/{wid}/drafts/{draft["id"]}/apply', json={'text': text, 'mode': 'new_file'}
     ).json()
     assert result['path'].endswith('(압축).md')
+    assert c.put(f'{draft_url}/composition', json={'choice': {}, 'edits': {}}).status_code == 409
+    saved = c.get(draft_url).json()
+    assert saved['status'] == 'applied' and saved['composition'] == composition
 
 
 def test_compress_run_mock_override_does_not_change_saved_task_connection(unlocked):

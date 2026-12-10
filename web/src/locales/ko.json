@@ -287,6 +287,7 @@
   "review.image_applied": "이미지 설계에 반영했습니다.",
   "review.image_title": "이미지 프롬프트 검토 · {path}",
   "review.mock_note": "모의 결과입니다. 실제 LLM 연결 전까지 원문을 조금 줄인 문장이 나옵니다.",
+  "review.composition_save_failed": "압축 검토 초안을 저장하지 못했습니다.",
   "review.only_changed": "바뀐 블록만",
   "review.open": "열기",
   "review.original": "원문",

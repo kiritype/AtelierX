@@ -21,8 +21,11 @@ async def draft_get(request):
 
 async def draft_composition(request):
     drafts = Drafts(work_of(request))
+    composition = await body(request)
     doc = drafts.get(request.path_params['did'])
-    doc['composition'] = await body(request)
+    if doc['status'] != 'pending':
+        raise AppError(Msg('server.drafts.not_pending', 'This draft has already been handled.'), 409)
+    doc['composition'] = composition
     drafts.save(request.path_params['did'], doc)
     return ok()
 

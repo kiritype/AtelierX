@@ -280,6 +280,7 @@
   "review.image_applied": "Applied to the image design.",
   "review.image_title": "Image prompt review · {path}",
   "review.mock_note": "Mock result. Until an LLM is connected, it shows slightly shortened source text.",
+  "review.composition_save_failed": "Could not save the compression draft.",
   "review.only_changed": "Changed blocks only",
   "review.open": "Open",
   "review.original": "Original",

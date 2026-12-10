@@ -3,13 +3,16 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { post } from '../api';
+import { post, put } from '../api';
+import { UnsavedRegistry } from '../lib/unsaved';
+import { TabScope } from './Unsaved';
 import { t } from '../i18n';
 import ReviewTab from './ReviewTab';
 
 vi.mock('../api', async (original) => ({
   ...await original<typeof import('../api')>(),
   post: vi.fn(),
+  put: vi.fn(),
 }));
 
 const draft = {
@@ -26,9 +29,14 @@ const draft = {
 let host: HTMLDivElement;
 let root: Root;
 let client: QueryClient;
+let registry: UnsavedRegistry;
+const onDone = vi.fn();
 
 beforeEach(() => {
+  vi.useFakeTimers();
   vi.clearAllMocks();
+  registry = new UnsavedRegistry();
+  vi.mocked(put).mockResolvedValue({});
   vi.mocked(post).mockResolvedValue({ path: 'main.md' });
   (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
@@ -41,13 +49,14 @@ afterEach(async () => {
   await act(async () => root.unmount());
   client.clear();
   host.remove();
+  vi.useRealTimers();
 });
 
 async function render(composition?: { choice: Record<number, number> }) {
   client.setQueryData(['draft', 'work', 'draft'], { ...draft, composition });
   await act(async () => root.render(
     <QueryClientProvider client={client}>
-      <ReviewTab workId="work" draftId="draft" onDone={() => {}} openItem={() => {}} />
+      <TabScope registry={registry} tab="review"><ReviewTab workId="work" draftId="draft" onDone={onDone} openItem={() => {}} /></TabScope>
     </QueryClientProvider>
   ));
 }
@@ -87,4 +96,85 @@ it('replaces overlapping ranges and still allows single-block candidates', async
 it('restores the covered block when opening an older mixed selection', async () => {
   await render({ choice: { 1: -1, 2: 0, 3: 0 } });
   expect(preview()).toEqual(['One', 'Two', 'Short three']);
+});
+
+async function editResult(text: string) {
+  const input = host.querySelector('textarea')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, text);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+const advance = () => act(async () => { await vi.advanceTimersByTimeAsync(800); });
+const action = (label: string) => Array.from(host.querySelectorAll('button')).find(button => button.textContent === t(label))!;
+
+it('protects and saves the edited draft before debounce; the query cache reopens the same composition', async () => {
+  await render();
+  await advance();
+  expect(put).not.toHaveBeenCalled();
+  await editResult('Keep this');
+  expect(registry.dirty('review')).toBe(true);
+  expect(registry.canSave('review')).toBe(true);
+  await act(async () => { expect(await registry.save('review')).toBe(true); });
+  await advance();
+  expect(put).toHaveBeenCalledTimes(1);
+  expect(registry.dirty('review')).toBe(false);
+  expect(client.getQueryData(['draft', 'work', 'draft'])).toMatchObject({ composition: { edits: { 1: 'Keep this' } } });
+});
+
+it('serializes delayed writes and never marks a later edit as saved by an earlier response', async () => {
+  let release!: () => void;
+  vi.mocked(put).mockReturnValueOnce(new Promise(resolve => { release = () => resolve({}); }));
+  await render();
+  await editResult('First');
+  await advance();
+  await editResult('Second');
+  await advance();
+  expect(put).toHaveBeenCalledTimes(1);
+  expect(registry.dirty('review')).toBe(true);
+  await act(async () => release());
+  expect(put).toHaveBeenCalledTimes(2);
+  expect(put).toHaveBeenLastCalledWith('/api/works/work/drafts/draft/composition', expect.objectContaining({ edits: { 1: 'Second' } }));
+  expect(registry.dirty('review')).toBe(false);
+});
+
+it('keeps the failed save dirty, indicates the error and retries without losing text', async () => {
+  vi.mocked(put).mockRejectedValueOnce(new Error('Save failed'));
+  await render();
+  await editResult('Retain after failure');
+  await advance();
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain('Save failed');
+  expect(registry.dirty('review')).toBe(true);
+  expect(preview()[0]).toBe('Retain after failure');
+  await act(async () => action('common.retry').click());
+  expect(host.querySelector('[role="alert"]')).toBeNull();
+  expect(registry.dirty('review')).toBe(false);
+});
+
+it('waits for an ongoing write before discarding, without sending later pending edits', async () => {
+  let release!: () => void;
+  vi.mocked(put).mockReturnValueOnce(new Promise(resolve => { release = () => resolve({}); }));
+  await render();
+  await editResult('Saving');
+  await advance();
+  await editResult('Discard this');
+  await act(async () => action('review.discard').click());
+  expect(post).not.toHaveBeenCalled();
+  await act(async () => release());
+  await advance();
+  expect(post).toHaveBeenCalledWith('/api/works/work/drafts/draft/discard');
+  expect(put).toHaveBeenCalledTimes(1);
+  expect(onDone).toHaveBeenCalledOnce();
+  expect(client.getQueryData(['draft', 'work', 'draft'])).toMatchObject({ status: 'discarded' });
+});
+
+it('restores pending edits when an explicit discard fails', async () => {
+  vi.mocked(post).mockRejectedValueOnce(new Error('Discard failed'));
+  await render();
+  await editResult('Still needed');
+  await act(async () => action('review.discard').click());
+  expect(onDone).not.toHaveBeenCalled();
+  expect(registry.dirty('review')).toBe(true);
+  await advance();
+  expect(put).toHaveBeenCalledWith('/api/works/work/drafts/draft/composition', expect.objectContaining({ edits: { 1: 'Still needed' } }));
 });
