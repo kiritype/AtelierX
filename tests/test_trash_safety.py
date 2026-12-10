@@ -101,3 +101,20 @@ def test_trash_entries_do_not_collide_when_the_clock_stands_still(unlocked, monk
     store.restore(second_work)
     store.restore(first_work)
     assert (original.folder / 'b.md').read_bytes() == b'b.md'
+
+
+def test_restore_accepts_existing_work_and_item_trash_names(unlocked, work):
+    wid, folder = work
+    item = Work(folder)
+    name = 'legacy.md'
+    (folder / name).write_bytes(b'legacy')
+    recent = item.delete(name)['bundle']
+    old_item = '20260701T121314-001'
+    (item.app / 'trash' / recent).rename(item.app / 'trash' / old_item)
+    item.restore_trash(old_item)
+    store = unlocked.app.state.app.works
+    recent = store.delete(wid)['bundle']
+    old_work = f'20260701T121314-{wid}'
+    (store.paths.data_trash / recent).rename(store.paths.data_trash / old_work)
+    store.restore(old_work)
+    assert (folder / name).read_bytes() == b'legacy'

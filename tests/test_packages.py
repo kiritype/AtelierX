@@ -226,8 +226,12 @@ def test_partial_work_import_retries_rollback_before_admitting_requests(unlocked
     server = unlocked.app.state.app
     wid, adopted = _work_with_an_adopted_image(unlocked)
     before_works = {path.name for path in server.paths.works.iterdir()}
-    before_files = {path for path in server.paths.output.rglob('*') if path.is_file()}
     reviews = server.paths.output / 'reviews.json'
+    backup = reviews.with_suffix('.json.bak')
+    if not persistent:
+        backup.write_bytes(b'{"records": {}, "adopted": {}, "history": []}')
+    backup_bytes = backup.read_bytes() if backup.is_file() else None
+    before_files = {path for path in server.paths.output.rglob('*') if path.is_file()}
     before_reviews = reviews.read_bytes()
     before_image = (server.paths.output / adopted).read_bytes()
     archive = unlocked.post('/api/packages/works/export', json={'ids': [wid]}).content
@@ -268,4 +272,5 @@ def test_partial_work_import_retries_rollback_before_admitting_requests(unlocked
     assert {path.name for path in server.paths.works.iterdir()} == before_works
     assert {path for path in server.paths.output.rglob('*') if path.is_file()} == before_files
     assert reviews.read_bytes() == before_reviews
+    assert (backup.read_bytes() if backup.exists() else None) == backup_bytes
     assert (server.paths.output / adopted).read_bytes() == before_image
