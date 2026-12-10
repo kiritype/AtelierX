@@ -326,6 +326,7 @@
   "settings.tags_note": "Tag dictionary: app/defaults/tags/danbooru.csv (add your own under data/tags/)",
   "settings.vault_delete_confirm": "Remove this entry from the vault?",
   "settings.vault_name": "Name",
+  "server.vault.not_set_up": "Set up a master password first.",
   "settings.vault_note": "API keys and tokens are stored encrypted with the master password. Keys of LLM connections can be entered in Settings → LLM; here you check, replace and delete stored keys.",
   "settings.vault_value": "Value",
   "status.preset": "Preset: {name}",

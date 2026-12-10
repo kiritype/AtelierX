@@ -63,6 +63,7 @@ class State:
         self.dev = dev
         ensure_layout(paths)
         self.vault = Vault(paths.vault_file, kdf=kdf)
+        self.auth_lock = asyncio.Lock()
         self.sessions = Sessions(paths.state / 'auth.json')
         # The password unlocked with is shorter than new ones may be (#82): the screen suggests changing it.
         self.password_change_suggested = False

@@ -536,7 +536,7 @@ class Packages:
             temp.write_bytes(data)
             other = Vault(temp)
             other.unlock(str(password or ''))  # the exporting app's master password
-            return copy.deepcopy(other._secrets)
+            return other.copy_entries()
         except AppError as error:
             if error.msg.key == 'server.vault.wrong_password':
                 raise AppError(

@@ -1,6 +1,5 @@
 """Work and settings packages (#46, #47): pack to a ZIP download, upload one to look into, then bring it in."""
 
-import copy
 import json
 import zipfile
 
@@ -109,7 +108,6 @@ async def settings_import(request):
                 else:
                     targets.append(target)
         checkpoint = FileCheckpoint(s.paths, targets)
-        vault_secrets = copy.deepcopy(s.vault._secrets)
         try:
             result = await run_in_threadpool(
                 pk.import_settings,
@@ -121,7 +119,8 @@ async def settings_import(request):
         except BaseException:
             s.admission.seal()
             checkpoint.rollback()
-            s.vault._secrets = vault_secrets
+            if 'vault' in (data.get('areas') or []):
+                s.vault.reload_entries()
             await run_in_threadpool(migrate_runtime, s.image)
             s.admission.unseal()
             raise
