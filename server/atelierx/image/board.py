@@ -127,23 +127,25 @@ def board(runtime, work):
     }
 
 
-def adjust_export_plan(runtime, work, plan, filters):
+def adjust_export_plan(runtime, work, plan, filters, matches_scene=None):
     """The deployment export's missing list for one work: needed combinations without an adopted image (never made
     ones too), less the excluded ones. Combinations outside the board (a character without a design) stay as they were.
     """
     filters = filters or {}
     current = board(runtime, work)
+    work_id = work.id
     rating = {e['id']: e['rating'] for e in current['expressions']}
     on_board, missing = set(), []
     for character in current['characters']:
         for combo, cell in character['cells'].items():
             outfit, expression = combo.split('/')
-            path = f'{work.id}/{character["id"]}/{combo}'
+            path = f'{work_id}/{character["id"]}/{combo}'
             on_board.add(path)
             if (
                 (filters.get('character') and character['id'] != filters['character'])
                 or (filters.get('outfit') and outfit != filters['outfit'])
                 or (filters.get('rating') and rating.get(expression) != filters['rating'])
+                or (matches_scene and not matches_scene(work_id, expression))
             ):
                 continue
             if cell['state'] in ('missing', 'generated'):

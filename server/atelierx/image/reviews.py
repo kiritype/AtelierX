@@ -16,11 +16,14 @@ import tempfile
 import threading
 import time
 import zipfile
+from functools import cache
 from pathlib import Path
 
 from PIL import Image
 
 from ..core.i18n import Msg
+from ..core.works import WorkStore
+from . import library
 from .deployment_export import plan_paths
 from .gallery import combo_of
 from .util import atomic_json, now, read_json, state_file
@@ -62,6 +65,7 @@ def _number(value, default, maximum):
 
 class ReviewStore:
     def __init__(self, paths, gallery):
+        self.paths = paths
         self.gallery = gallery
         self.path = Path(paths.output) / 'reviews.json'
         self.lock = threading.RLock()
@@ -179,7 +183,25 @@ class ReviewStore:
         return out
 
     # --- listing ----------------------------------------------------------------------------------------------------
-    def list(self, params, *, scene_folder_of=None):
+    def _scene_folder_filter(self, selected):
+        """Resolve current scene folders per work once per gallery request or export plan."""
+        if not selected:
+            return None
+        works = {work.id: work for work in WorkStore(self.paths).all()}
+
+        @cache
+        def folder_ids(work_id):
+            work = works.get(work_id)
+            known = {folder['id'] for folder in library.scene_folders(self.paths, work)}
+            scenes = library.items(self.paths, work, 'expressions')
+            return {ident: scene['folder'] for ident, scene in scenes.items() if scene.get('folder') in known}
+
+        def matches(work_id, expression_id):
+            return folder_ids(work_id).get(expression_id, 'unfiled') == selected
+
+        return matches
+
+    def list(self, params):
         """One page of the gallery with filters, newest first by default."""
         library_work = params.get('library_work')
         gallery = self.gallery.for_work(library_work) if library_work else self.gallery
@@ -205,10 +227,13 @@ class ReviewStore:
         folder = params.get('folder')
         if folder:
             items = [i for i in items if i['folder'] == folder or i['folder'].startswith(folder + '/')]
-        scene_folder = params.get('scene_folder')
-        if scene_folder and scene_folder_of is not None:
-            wanted = '' if scene_folder == 'unfiled' else scene_folder
-            items = [i for i in items if i['kind'] == 'image' and scene_folder_of(i) == wanted]
+        matches_scene = self._scene_folder_filter(params.get('scene_folder'))
+        if matches_scene:
+            items = [
+                i
+                for i in items
+                if i['kind'] == 'image' and matches_scene(i.get('work_id'), i.get('expression_id'))
+            ]
         # Images made after the first page loaded wait for a refresh, so paging stays stable.
         newer = sum(i['_mtime_ns'] > cutoff for i in items)
         items = [i for i in items if i['_mtime_ns'] <= cutoff]
@@ -418,6 +443,9 @@ class ReviewStore:
         ):
             if filters.get(key):
                 items = [i for i in items if i[field] == filters[key]]
+        matches_scene = self._scene_folder_filter(filters.get('scene_folder'))
+        if matches_scene:
+            items = [i for i in items if matches_scene(i.get('work_id'), i.get('expression_id'))]
         by_path = {i['path']: i for i in items}
         with self.lock:
             adopted = dict(self.state['adopted'])
@@ -451,7 +479,7 @@ class ReviewStore:
         }
         if include_hashes:
             plan['source_hashes'] = hashes
-        return self.adjust_plan(plan, filters) if self.adjust_plan else plan
+        return self.adjust_plan(plan, filters, matches_scene) if self.adjust_plan else plan
 
     def read_adopted(self, relative, expected_sha256):
         """Verify the same bytes that will leave the app."""

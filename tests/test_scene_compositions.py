@@ -211,6 +211,53 @@ def test_remove_empty_scene_folder_checks_revision_and_membership(unlocked):
     assert removed.json() == []
 
 
+def test_adopted_zip_uses_gallery_scene_folder_for_files_manifest_and_board_missing(unlocked):
+    import io
+    import json
+    import zipfile
+
+    from PIL import Image
+
+    c = unlocked
+    wid = c.post('/api/samples/single/install').json()['id']
+    folder = c.put('/api/image/scene-folders', json={'work': wid, 'scope': 'work', 'name': 'Indoor'}).json()[
+        'id'
+    ]
+    ids = {}
+    for key in ('inside', 'outside', 'missing'):
+        _put(c, wid, 'expressions', key, {'name': key, 'folder': folder if key != 'outside' else ''})
+        ids[key] = image_id(c, 'expressions', key, wid)
+    runtime = c.app.state.app.image
+    for key in ('inside', 'outside'):
+        ident = ids[key]
+        path = runtime.paths.output / wid / 'C001' / 'images' / 'o01' / ident / '001.png'
+        path.parent.mkdir(parents=True)
+        Image.new('RGB', (4, 4)).save(path)
+        meta = {'work_id': wid, 'character_id': 'C001', 'outfit_id': 'o01', 'expression_id': ident}
+        path.with_suffix('.json').write_text(json.dumps(meta), encoding='utf-8')
+    runtime.gallery.scan(force=True)
+    scope = {'work': wid, 'character': 'C001', 'outfit': 'o01'}
+    images = c.get('/api/image/gallery', params=scope).json()['results']
+    assert len(images) == 2
+    assert c.post(
+        '/api/image/gallery/review', json={'verdict': 'pass', 'items': [i['path'] for i in images]}
+    ).is_success
+    for selected, expected in ((folder, ['inside']), ('unfiled', ['outside']), ('', ['inside', 'outside'])):
+        filters = {**scope, 'scene_folder': selected}
+        plan = c.post('/api/image/gallery/export/plan', json={'filters': filters}).json()
+        names = {f'C001/o01/{ids[key]}.png' for key in expected}
+        assert set(plan['files']) == names
+        assert plan['count'] == len(names) and plan['collisions'] == []
+        assert (f'{wid}/C001/o01/{ids["missing"]}' in plan['missing']) == (selected != 'unfiled')
+        if selected == folder:
+            assert plan['missing'] == [f'{wid}/C001/o01/{ids["missing"]}']
+        response = c.post('/api/image/gallery/export', json={'filters': filters, 'allow_partial': True})
+        assert response.is_success, response.text
+        with zipfile.ZipFile(io.BytesIO(response.content)) as archive:
+            assert set(archive.namelist()) == names | {'manifest.json'}
+            assert json.loads(archive.read('manifest.json'))['source_to_export'] == plan['manifest']
+
+
 def test_scenes_save_without_rating_preserve_legacy_rating_and_filter_board_gallery_and_captions(unlocked):
     from atelierx.image.lora.captions import caption
 

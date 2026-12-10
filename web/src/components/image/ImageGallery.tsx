@@ -656,7 +656,7 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
           remove={(paths) => remove(paths).then((done) => done && closeDetail())}
         />
       )}
-      {exporting && <DeploymentExport scope={exportScope} close={() => setExporting(false)} fail={fail} />}
+      {exporting && <DeploymentExport scope={{ ...exportScope, scene_folder: filters.scene_folder || undefined }} close={() => setExporting(false)} fail={fail} />}
       {uploading && <DeployUpload scope={exportScope} editCode={editDeployCode} close={() => setUploading(false)} fail={fail} />}
       {trashOpen && <TrashDialog close={() => setTrashOpen(false)} fail={fail} onChange={reload} />}
     </div>

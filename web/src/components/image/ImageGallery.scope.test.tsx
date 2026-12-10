@@ -263,6 +263,9 @@ it('clears a private scene folder when the gallery tree switches to another work
     folder.dispatchEvent(new Event('change', { bubbles: true }));
   });
   expect(vi.mocked(get).mock.calls.some(([url]) => url.includes('scene_folder=folder-a'))).toBe(true);
+  await click([...host.querySelectorAll<HTMLButtonElement>('.gallery-toolbar button')]
+    .find(button => button.textContent === t('gallery.export'))!);
+  expect(JSON.parse(host.querySelector('[data-testid="export-scope"]')!.textContent!)).toMatchObject({ work: 'w0', scene_folder: 'folder-a' });
   await click(host.querySelector<HTMLButtonElement>('button[title="w1"]')!);
   await settle();
   const requests = vi.mocked(get).mock.calls.map(([url]) => new URL(url, 'http://localhost'))
