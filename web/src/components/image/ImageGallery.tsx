@@ -304,6 +304,9 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
   };
   const changeScope = (next: Scope) => {
     closeDetail();
+    if ((next.work || libraryWork) !== (scope.work || libraryWork)) {
+      setFilters(current => ({ ...current, scene_folder: '' }));
+    }
     setScope(next);
     setPage(1);
     setSnapshot('');
