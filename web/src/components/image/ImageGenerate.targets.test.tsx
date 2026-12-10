@@ -101,6 +101,36 @@ it('includes scenes pointing to a missing folder in the unfiled count and batch 
   await expectRequest(['shared', 'loose'], 'gen.enqueue');
 });
 
+it('restores target defaults after switching from an explicit common preset to an empty one', async () => {
+  const base = { service: 'novelai', family: 'novelai', tags: [], settings: {}, artist: { positive: '', negative: '' } };
+  qc.setQueryData(['image-presets'], [
+    { ...base, id: 'custom', name: 'Custom', common: ['special'] },
+    { ...base, id: 'defaults', name: 'Defaults', common: [] },
+  ]);
+  qc.setQueryData(['image-lib', 'common', 'work'], {
+    regular: { id: 'regular', name: 'Regular', targets: ['novelai'], default: true },
+    special: { id: 'special', name: 'Special', targets: [], default: false },
+    comfy: { id: 'comfy', name: 'Comfy only', targets: ['anima'], default: true },
+  });
+  sendToGenerate([target('shared')]);
+  await render();
+  const usePreset = (id: string) => act(async () => {
+    window.dispatchEvent(new CustomEvent(PRESET_HANDOFF, { detail: id }));
+  });
+  const expectCommons = async (action: string, ids: string[]) => {
+    await click(button(t(action)));
+    expect(vi.mocked(post).mock.lastCall?.[1]).toMatchObject({ common_ids: ids });
+  };
+  await usePreset('custom');
+  await expectCommons('gen.preview', ['special']);
+  await usePreset('defaults');
+  await expectCommons('gen.preview', ['regular']);
+  await click(box('Regular'));
+  await expectCommons('gen.preview', []);
+  await click(box('Regular'));
+  await expectCommons('gen.enqueue', ['regular']);
+});
+
 it('filters expressions and select-all by service, retaining shared and previous selections', async () => {
   await render();
   expect(shown()).toEqual([t('scene.select_shown'), 'Shared smile', 'Anima smile']);

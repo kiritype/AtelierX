@@ -208,7 +208,7 @@ export default function ImageGenerate({ workId, openQueue, openItem, openSetting
       setServiceSettings(next);
       rememberServiceSettings(next);
     }
-    if (preset.common.length) setCommonIds(preset.common);
+    setCommonIds(preset.common.length ? preset.common : null);
     setArtist(preset.artist);
   }
   const servicePresets = (presets.data ?? []).filter((p) => p.service === service);
