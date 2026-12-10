@@ -271,6 +271,7 @@
   "reason.manual": "수동",
   "reason.save": "저장",
   "reason.before_llm": "LLM 적용 전",
+  "server.snapshots.changed": "복원을 준비하는 동안 작품이 바뀌었습니다. 변경 내용을 확인하고 다시 시도하세요.",
   "reason.before_restore": "복원 전",
   "reason.before_bulk": "일괄 변경 전",
   "reason.import": "가져오기",

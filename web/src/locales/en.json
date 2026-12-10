@@ -264,6 +264,7 @@
   "reason.manual": "manual",
   "reason.save": "save",
   "reason.before_llm": "before LLM apply",
+  "server.snapshots.changed": "The work changed during restore preparation. Try again.",
   "reason.before_restore": "before restore",
   "reason.before_bulk": "before bulk change",
   "reason.import": "import",

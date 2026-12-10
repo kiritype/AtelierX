@@ -126,3 +126,35 @@ def test_restore_preflights_changed_objects_before_first_write(unlocked, tmp_pat
     assert (a.read_bytes(), b.read_bytes()) == (b'edited A', b'edited B')
     assert unlocked.post(url, json={'paths': ['a.md']}).json() == ['a.md']
     assert (a.read_bytes(), b.read_bytes()) == (b'original A', b'edited B')
+
+
+@pytest.mark.parametrize('external_change', ['work_file', 'snapshot_object'])
+def test_restore_uses_prepared_data_and_checks_for_edits_before_writing(
+    unlocked, tmp_path, monkeypatch, external_change
+):
+    wid, folder, _ = install(unlocked, tmp_path)
+    snaps = Snapshots(Work(folder))
+    name = 'draft.md'
+    manuscript = folder / name
+    manuscript.write_bytes(b'original')
+    snapshot = snaps.create()
+    obj = snaps._object(snapshot['files'][name])
+    manuscript.write_bytes(b'edited')
+    create = Snapshots.create
+
+    def change_after_staging(self, reason='manual', *args, **kwargs):
+        if reason == 'before_restore':
+            if external_change == 'work_file':
+                manuscript.write_bytes(b'newer edit')
+            else:
+                obj.write_bytes(b'no longer the source')
+        return create(self, reason, *args, **kwargs)
+
+    monkeypatch.setattr(Snapshots, 'create', change_after_staging)
+    response = unlocked.post(f'/api/works/{wid}/snapshots/{snapshot["id"]}/restore', json={'paths': [name]})
+    if external_change == 'work_file':
+        assert response.status_code == 409 and response.json()['error']['key'] == 'server.snapshots.changed'
+        assert manuscript.read_bytes() == b'newer edit'
+    else:
+        assert response.status_code == 200 and response.json() == [name]
+        assert manuscript.read_bytes() == b'original'

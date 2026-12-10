@@ -2,6 +2,7 @@
 
 import re
 import secrets
+from contextlib import nullcontext
 from datetime import datetime, timedelta
 from pathlib import Path, PurePosixPath
 from tempfile import TemporaryDirectory
@@ -146,7 +147,7 @@ class Snapshots:
             return None
         return self._object(digest).read_bytes().decode('utf-8', errors='replace')
 
-    def restore(self, snapshot_id, paths=None):
+    def restore(self, snapshot_id, paths=None, *, apply_guard=nullcontext):
         target = self.get(snapshot_id)['files']
         # Check everything first: a bad path or digest stops the restore before any file is written.
         for path, digest in target.items():
@@ -169,15 +170,23 @@ class Snapshots:
                 if sha256_bytes(data) != digest:
                     raise AppError(Msg('server.snapshots.damaged', 'This snapshot is damaged.'))
                 (staged / digest).write_bytes(data)
-            self.create('before_restore', force=True)
-            for path in changed:
-                dest = self.path_in_work(path)
-                if path in target:
-                    atomic_write_bytes(dest, (staged / target[path]).read_bytes())
-                elif path.startswith(APP_DIR):
-                    dest.unlink()
-                else:
-                    self.work.delete(path)
+            checkpoint = self.create('before_restore', force=True)
+            latest = checkpoint['files']
+            compared = paths or current.keys() | latest.keys()
+            if any(current.get(path) != latest.get(path) for path in compared):
+                raise AppError(
+                    Msg('server.snapshots.changed', 'The work changed during restore preparation. Try again.'),
+                    409,
+                )
+            with apply_guard(checkpoint['id']):
+                for path in changed:
+                    dest = self.path_in_work(path)
+                    if path in target:
+                        atomic_write_bytes(dest, (staged / target[path]).read_bytes())
+                    elif path.startswith(APP_DIR):
+                        dest.unlink()
+                    else:
+                        self.work.delete(path)
         return changed
 
     def mark_release(self, snapshot_id, note):
