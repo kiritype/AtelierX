@@ -3,7 +3,8 @@
 import re
 import secrets
 from datetime import datetime, timedelta
-from pathlib import PurePosixPath
+from pathlib import Path, PurePosixPath
+from tempfile import TemporaryDirectory
 
 from .fsutil import atomic_write_bytes, read_json, sha256_bytes, write_json
 from .i18n import AppError, Msg
@@ -153,25 +154,30 @@ class Snapshots:
             self._object(digest)
         for path in paths or ():
             self.path_in_work(path)
-        self.create('before_restore', force=True)
         current = self.current()
         chosen = paths or sorted(set(target) | set(current))
-        # Only what actually changes is reported, so "restored" is never shown for nothing.
-        changed = []
-        for path in chosen:
-            dest = self.path_in_work(path)
-            if path in target:
-                if current.get(path) != target[path]:
-                    atomic_write_bytes(dest, self._object(target[path]).read_bytes())
-                    changed.append(path)
-            elif path in current:
-                # A file the snapshot did not have (made later) goes back to not existing, chosen alone or with the
-                # rest: items go to the trash, app files are simply removed.
-                if path.startswith(APP_DIR):
+        changed = [path for path in chosen if current.get(path) != target.get(path)]
+        # Stage changed objects before replacing or removing any work file. Read one object at a
+        # time so restoring a large snapshot doesn't retain the entire work in memory.
+        with TemporaryDirectory(prefix='restore-', dir=self.root) as scratch:
+            staged = Path(scratch)
+            for digest in {target[path] for path in changed if path in target}:
+                try:
+                    data = self._object(digest).read_bytes()
+                except OSError as exc:
+                    raise AppError(Msg('server.snapshots.damaged', 'This snapshot is damaged.')) from exc
+                if sha256_bytes(data) != digest:
+                    raise AppError(Msg('server.snapshots.damaged', 'This snapshot is damaged.'))
+                (staged / digest).write_bytes(data)
+            self.create('before_restore', force=True)
+            for path in changed:
+                dest = self.path_in_work(path)
+                if path in target:
+                    atomic_write_bytes(dest, (staged / target[path]).read_bytes())
+                elif path.startswith(APP_DIR):
                     dest.unlink()
                 else:
                     self.work.delete(path)
-                changed.append(path)
         return changed
 
     def mark_release(self, snapshot_id, note):
