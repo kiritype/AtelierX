@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, get, post, put } from '../api';
 import { t, tm } from '../i18n';
 import { ConsistencyReview, JsxPromptReview, RelationsReview } from './SupportReviews';
@@ -47,6 +47,10 @@ function useFinish(workId: string, onDone: () => void) {
   };
 }
 
+function isCompositionConflict(err: unknown) {
+  return err instanceof ApiError && ['server.save.stale', 'server.drafts.not_pending'].includes(err.msg.key);
+}
+
 function CompressionReview({ workId, draft, onDone }: { workId: string; draft: any; onDone: () => void }) {
   const qc = useQueryClient();
   const toast = useToast();
@@ -59,8 +63,10 @@ function CompressionReview({ workId, draft, onDone }: { workId: string; draft: a
     edits: (draft.composition?.edits ?? {}) as Record<number, string>,
   }));
   const { choice, edits } = composition;
+  // Pin the revision to our editor's input, including when a conflict refetches the shared query.
+  const revision = useRef<string | undefined>(draft.composition_revision);
   const [dirty, setDirty] = useState(false);
-  const [saveError, setSaveError] = useState('');
+  const [saveError, setSaveError] = useState<{ text: string; retry: boolean } | null>(null);
   const [finishing, setFinishing] = useState(false);
   const [onlyChanged, setOnlyChanged] = useState(false);
   const pending = draft.status === 'pending';
@@ -86,18 +92,29 @@ function CompressionReview({ workId, draft, onDone }: { workId: string; draft: a
   }, [choice, edits, blocks]);
 
   const draftUrl = `/api/works/${workId}/drafts/${draft.id}`;
+  const reportError = useCallback((err: unknown) => {
+    if (isCompositionConflict(err)) {
+      setSaveError({ text: t('save.conflict_preserved'), retry: false });
+      void qc.invalidateQueries({ queryKey: ['draft', workId, draft.id], exact: true });
+    } else {
+      setSaveError({ text: err instanceof ApiError ? tm(err.msg) : String(err), retry: true });
+    }
+  }, [qc, workId, draft.id]);
   const saver = useMemo(() => createSaver<string>(async (id, text) => {
     const saved = JSON.parse(text) as typeof composition;
-    await put(`${draftUrl}/composition`, saved);
+    const result = await put<{ composition_revision?: string }>(`${draftUrl}/composition`, { ...saved, composition_revision: revision.current });
+    revision.current = result.composition_revision;
     const queryKey = ['draft', workId, id];
     await qc.cancelQueries({ queryKey, exact: true });
-    qc.setQueryData<{ composition?: typeof saved }>(queryKey, current => current && { ...current, composition: saved });
+    qc.setQueryData<{ composition?: typeof saved; composition_revision?: string }>(queryKey, current => current && {
+      ...current, composition: saved, composition_revision: result.composition_revision,
+    });
   }, {
     delay: 800,
     onChange: setDirty,
-    onSaved: () => setSaveError(''),
-    onError: err => setSaveError(err instanceof ApiError ? tm(err.msg) : String(err)),
-  }), [draftUrl, workId, qc]);
+    onSaved: () => setSaveError(null),
+    onError: reportError,
+  }), [draftUrl, workId, qc, reportError]);
   useEffect(() => {
     saver.activate();
     return () => saver.dispose();
@@ -110,7 +127,7 @@ function CompressionReview({ workId, draft, onDone }: { workId: string; draft: a
     try {
       return (await saver.flush()).clean;
     } catch (err) {
-      setSaveError(err instanceof ApiError ? tm(err.msg) : String(err));
+      reportError(err);
       return false;
     }
   }
@@ -128,11 +145,12 @@ function CompressionReview({ workId, draft, onDone }: { workId: string; draft: a
     setFinishing(true);
     try {
       if (!(await save())) return;
-      const result = await post(`${draftUrl}/apply`, { text: composed, mode, enable: 'new' });
+      const result = await post(`${draftUrl}/apply`, { text: composed, mode, enable: 'new', composition_revision: revision.current });
       toast({ text: t('review.applied', { path: result.path }) });
       finishReview('applied');
     } catch (err) {
-      toast({ text: err instanceof ApiError ? tm(err.msg) : String(err), tone: 'error' });
+      if (isCompositionConflict(err)) reportError(err);
+      else toast({ text: err instanceof ApiError ? tm(err.msg) : String(err), tone: 'error' });
     } finally {
       setFinishing(false);
     }
@@ -144,11 +162,12 @@ function CompressionReview({ workId, draft, onDone }: { workId: string; draft: a
     saver.drop();
     try {
       await saver.idle();
-      await post(`${draftUrl}/discard`);
+      await post(`${draftUrl}/discard`, { composition_revision: revision.current });
       finishReview('discarded');
     } catch (err) {
       if (unsaved) saver.edit(unsaved.key, unsaved.text);
-      toast({ text: err instanceof ApiError ? tm(err.msg) : String(err), tone: 'error' });
+      if (isCompositionConflict(err)) reportError(err);
+      else toast({ text: err instanceof ApiError ? tm(err.msg) : String(err), tone: 'error' });
     } finally {
       setFinishing(false);
     }
@@ -179,7 +198,7 @@ function CompressionReview({ workId, draft, onDone }: { workId: string; draft: a
         )}
       </div>
       {saveError && <div className="pad warn-text" role="alert">
-        {t('review.composition_save_failed')} {saveError} <button disabled={finishing} onClick={save}>{t('common.retry')}</button>
+        {t('review.composition_save_failed')} {saveError.text} {saveError.retry && <button disabled={finishing} onClick={save}>{t('common.retry')}</button>}
       </div>}
       <div style={{ flex: 1, overflow: 'auto' }}>
         <div className="review" style={{ ['--cols' as string]: cols }}>
@@ -214,7 +233,8 @@ function CompressionReview({ workId, draft, onDone }: { workId: string; draft: a
                 <div>
                   {selected === null ? <span className="faint">{t('review.merged_result')}</span> : <textarea
                     style={{ width: '100%', minHeight: 40, border: edits[block.n] !== undefined ? '1px solid var(--accent)' : undefined }}
-                    disabled={!pending || finishing}
+                    readOnly={!pending}
+                    disabled={finishing}
                     value={edits[block.n] ?? selected}
                     onChange={(e) => edit({ ...composition, edits: { ...edits, [block.n]: e.target.value } })}
                   />}

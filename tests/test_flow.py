@@ -136,6 +136,19 @@ def test_compress_mock_flow(unlocked):
     assert len(draft['candidates']) == 2 and draft['blocks']
     draft_url = f'/api/works/{wid}/drafts/{draft["id"]}'
     composition = {'choice': {'1': 0}, 'edits': {'1': '검토용 편집'}}
+    initial_revision = draft['composition_revision']
+    first_save = c.put(
+        f'{draft_url}/composition', json={**composition, 'composition_revision': initial_revision}
+    )
+    assert first_save.is_success
+    saved_revision = first_save.json()['composition_revision']
+    assert saved_revision != initial_revision
+    stale = {'choice': {}, 'edits': {'1': '다른 창의 편집'}, 'composition_revision': initial_revision}
+    for action, method in [('composition', c.put), ('discard', c.post), ('apply', c.post)]:
+        assert method(f'{draft_url}/{action}', json=stale).status_code == 409
+    latest = c.get(draft_url).json()
+    assert latest['composition'] == composition and latest['composition_revision'] == saved_revision
+    # Clients that predate revision checks can still write a pending composition.
     assert c.put(f'{draft_url}/composition', json=composition).is_success
     text = '\n\n'.join(b['text'] for b in draft['candidates'][0]['blocks'])
     result = c.post(
@@ -143,6 +156,7 @@ def test_compress_mock_flow(unlocked):
     ).json()
     assert result['path'].endswith('(압축).md')
     assert c.put(f'{draft_url}/composition', json={'choice': {}, 'edits': {}}).status_code == 409
+    assert c.post(f'{draft_url}/discard', json={'composition_revision': saved_revision}).status_code == 409
     saved = c.get(draft_url).json()
     assert saved['status'] == 'applied' and saved['composition'] == composition
 

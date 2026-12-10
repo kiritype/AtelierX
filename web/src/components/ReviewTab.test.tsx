@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { post, put } from '../api';
+import { ApiError, get, post, put } from '../api';
 import { UnsavedRegistry } from '../lib/unsaved';
 import { TabScope } from './Unsaved';
 import { t } from '../i18n';
@@ -11,6 +11,7 @@ import ReviewTab from './ReviewTab';
 
 vi.mock('../api', async (original) => ({
   ...await original<typeof import('../api')>(),
+  get: vi.fn(),
   post: vi.fn(),
   put: vi.fn(),
 }));
@@ -19,6 +20,7 @@ const draft = {
   id: 'draft',
   kind: 'compression',
   status: 'pending',
+  composition_revision: 'first',
   target: { path: 'main.md' },
   blocks: [{ n: 1, text: 'One' }, { n: 2, text: 'Two' }, { n: 3, text: 'Three' }],
   candidates: [
@@ -36,7 +38,7 @@ beforeEach(() => {
   vi.useFakeTimers();
   vi.clearAllMocks();
   registry = new UnsavedRegistry();
-  vi.mocked(put).mockResolvedValue({});
+  vi.mocked(put).mockResolvedValue({ composition_revision: 'saved' });
   vi.mocked(post).mockResolvedValue({ path: 'main.md' });
   (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   client = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity, retry: false } } });
@@ -79,7 +81,7 @@ it.each([0, 1])('restores both original blocks when the original in merged row %
   const apply = Array.from(host.querySelectorAll('button')).find(button => button.textContent === t('review.apply_overwrite'));
   await act(async () => apply!.click());
   expect(post).toHaveBeenCalledWith('/api/works/work/drafts/draft/apply', {
-    text: 'One\n\nTwo\n\nShort three\n', mode: 'overwrite', enable: 'new',
+    text: 'One\n\nTwo\n\nShort three\n', mode: 'overwrite', enable: 'new', composition_revision: 'saved',
   });
 });
 
@@ -124,7 +126,7 @@ it('protects and saves the edited draft before debounce; the query cache reopens
 
 it('serializes delayed writes and never marks a later edit as saved by an earlier response', async () => {
   let release!: () => void;
-  vi.mocked(put).mockReturnValueOnce(new Promise(resolve => { release = () => resolve({}); }));
+  vi.mocked(put).mockReturnValueOnce(new Promise(resolve => { release = () => resolve({ composition_revision: 'saved' }); }));
   await render();
   await editResult('First');
   await advance();
@@ -153,7 +155,7 @@ it('keeps the failed save dirty, indicates the error and retries without losing 
 
 it('waits for an ongoing write before discarding, without sending later pending edits', async () => {
   let release!: () => void;
-  vi.mocked(put).mockReturnValueOnce(new Promise(resolve => { release = () => resolve({}); }));
+  vi.mocked(put).mockReturnValueOnce(new Promise(resolve => { release = () => resolve({ composition_revision: 'saved' }); }));
   await render();
   await editResult('Saving');
   await advance();
@@ -162,7 +164,7 @@ it('waits for an ongoing write before discarding, without sending later pending 
   expect(post).not.toHaveBeenCalled();
   await act(async () => release());
   await advance();
-  expect(post).toHaveBeenCalledWith('/api/works/work/drafts/draft/discard');
+  expect(post).toHaveBeenCalledWith('/api/works/work/drafts/draft/discard', { composition_revision: 'saved' });
   expect(put).toHaveBeenCalledTimes(1);
   expect(onDone).toHaveBeenCalledOnce();
   expect(client.getQueryData(['draft', 'work', 'draft'])).toMatchObject({ status: 'discarded' });
@@ -177,4 +179,32 @@ it('restores pending edits when an explicit discard fails', async () => {
   expect(registry.dirty('review')).toBe(true);
   await advance();
   expect(put).toHaveBeenCalledWith('/api/works/work/drafts/draft/composition', expect.objectContaining({ edits: { 1: 'Still needed' } }));
+});
+
+it('keeps local text and its original revision after another window saves first', async () => {
+  vi.mocked(get).mockResolvedValue({ ...draft, composition_revision: 'remote', composition: { edits: { 1: 'Other edit' } } });
+  const stale = new ApiError(409, { key: 'server.save.stale', text: 'Conflict' });
+  vi.mocked(put).mockRejectedValue(stale);
+  await render();
+  await editResult('My local edit');
+  await advance();
+  expect(put).toHaveBeenCalledWith('/api/works/work/drafts/draft/composition', expect.objectContaining({ composition_revision: 'first' }));
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain(t('save.conflict_preserved'));
+  expect(registry.dirty('review')).toBe(true);
+  expect(action('common.retry')).toBeUndefined();
+  expect(preview()[0]).toBe('My local edit');
+  await act(async () => { expect(await registry.save('review')).toBe(false); });
+  expect(put).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({ composition_revision: 'first' }));
+  expect(client.getQueryData(['draft', 'work', 'draft'])).toMatchObject({ composition_revision: 'remote' });
+});
+
+it.each(['review.apply_overwrite', 'review.discard'])('refuses %s when the other window edits a clean draft', async label => {
+  vi.mocked(get).mockResolvedValue({ ...draft, composition_revision: 'remote' });
+  vi.mocked(post).mockRejectedValue(new ApiError(409, { key: 'server.save.stale', text: 'Conflict' }));
+  await render();
+  await act(async () => action(label).click());
+  expect(post).toHaveBeenCalledWith(expect.any(String), expect.objectContaining({ composition_revision: 'first' }));
+  expect(onDone).not.toHaveBeenCalled();
+  expect(host.querySelector('[role="alert"]')?.textContent).toContain(t('save.conflict_preserved'));
+  expect(client.getQueryData(['draft', 'work', 'draft'])).toMatchObject({ composition_revision: 'remote' });
 });
