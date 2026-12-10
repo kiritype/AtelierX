@@ -250,7 +250,7 @@ it('filters deployment preview by selected scene folders and blocks empty folder
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   qc.setQueryData(['deploy-targets'], { targets: [{ id: 'main', name: 'Demo', ready: true, path_format: '{work}', public_url: '' }] });
   qc.setQueryData(['work-deploy', 'W001'], { target: 'main', path_format: '{work}' });
-  qc.setQueryData(['image-lib-rules'], { ratings: [] });
+  qc.setQueryData(['image-lib-rules'], { ratings: [{ id: 'general', name: 'General' }, { id: 'nsfw', name: 'NSFW' }] });
   qc.setQueryData(['scene-folders', 'W001'], [{ id: 'f1', name: 'Cafe', scope: 'work', revision: 'r1' }]);
   qc.setQueryData(['deploy-history', 'W001'], { records: [] });
   qc.setQueryData(['works'], { works: [] });
@@ -264,9 +264,16 @@ it('filters deployment preview by selected scene folders and blocks empty folder
     await act(async () => root.render(<QueryClientProvider client={qc}>
       <DeployUpload scope={{ work: 'W001' }} close={() => {}} fail={vi.fn()} />
     </QueryClientProvider>));
+    await act(async () => folderBox('NSFW').click());
     await act(async () => folderBox(t('scene.unfiled')).click());
     await act(async () => previewBtn().click());
-    expect(vi.mocked(post)).toHaveBeenLastCalledWith('/api/image/deploy/plan', expect.objectContaining({ folders: ['f1'] }));
+    expect(vi.mocked(post)).toHaveBeenLastCalledWith('/api/image/deploy/plan', expect.objectContaining({ folders: ['f1'], ratings: expect.arrayContaining(['general', '']) }));
+    await act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent === t('deploy.back_settings'))!.click());
+    expect(folderBox('NSFW').checked).toBe(false);
+    expect(folderBox(t('deploy.unrated')).checked).toBe(true);
+    await act(async () => folderBox(t('deploy.unrated')).click());
+    await act(async () => previewBtn().click());
+    expect(vi.mocked(post)).toHaveBeenLastCalledWith('/api/image/deploy/plan', expect.objectContaining({ ratings: ['general'] }));
     await act(async () => [...host.querySelectorAll('button')].find((b) => b.textContent === t('deploy.back_settings'))!.click());
     await act(async () => folderBox('Cafe').click());
     expect(previewBtn().disabled).toBe(true);

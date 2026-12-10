@@ -240,6 +240,36 @@ def test_edited_paths_clashes_ratings_and_retrying_only_some(unlocked):
     assert list(bucket.objects) == ['chat/003.webp']
 
 
+def test_unrated_scene_can_be_included_in_an_explicit_rating_selection(unlocked):
+    c = unlocked
+    wid, runtime, bucket = _setup(c)
+    _set_outfit_code(c, wid, 'uniform')
+    new_scene = '77644265-fa38-4efe-b3d3-1e91ce37cda1'
+    saved = c.put(
+        f'/api/image/library/expressions/{new_scene}',
+        json={'work': wid, 'scope': 'work', 'item': {'name': 'New scene', 'code': '004'}},
+    )
+    assert saved.status_code == 200 and 'rating' not in saved.json()[new_scene]
+    target = {'character_id': 'C001', 'outfit_id': 'o01', 'expression_id': new_scene}
+    queued = c.post(f'/api/works/{wid}/image/jobs', json={'targets': [target]})
+    assert queued.status_code == 200
+    job = runtime.jobs[-1]
+    job['status'] = 'running'
+    runtime.run_job(job)
+    gallery = c.get('/api/image/gallery', params={'work': wid, 'expression': new_scene}).json()
+    source = gallery['results'][0]['path']
+    c.post('/api/image/gallery/review', json={'verdict': 'pass', 'items': [{'path': source}]})
+
+    body = {'work': wid, 'target': 'main'}
+    plan = c.post('/api/image/deploy/plan', json={**body, 'ratings': ['general', '']}).json()
+    assert len(plan['rows']) == 3
+    plan = c.post('/api/image/deploy/plan', json={**body, 'ratings': ['general']}).json()
+    assert len(plan['rows']) == 2 and all(row['source'] != source for row in plan['rows'])
+    upload = c.post('/api/image/deploy/upload', json={**body, 'ratings': ['']})
+    assert _wait(c, upload.json()['id'])['done'] == 1
+    assert list(bucket.objects) == [f'{wid}/C001/uniform/004.webp']
+
+
 def test_the_gallery_range_holds_for_plan_and_upload(unlocked):
     """The character or outfit chosen in the gallery limits what is planned and sent (#163)."""
     c = unlocked

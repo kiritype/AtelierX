@@ -38,6 +38,7 @@ export function DeployUpload({ scope, close, fail, editCode }: {
     enabled: !!work,
   });
   const rules = useQuery<{ ratings: { id: string; name: string }[] }>({ queryKey: ['image-lib-rules'], queryFn: () => get('/api/image/library/rules') });
+  const ratingOptions = [...(rules.data?.ratings ?? []), { id: '', name: t('deploy.unrated') }];
   const sceneFolders = useSceneFolders(work, !!work);
   const [target, setTarget] = useState('');
   const [format, setFormat] = useState('');
@@ -223,14 +224,14 @@ export function DeployUpload({ scope, close, fail, editCode }: {
             <span className="faint small">{t('deploy.path_format_hint')}</span>
             <div className="row" style={{ flexWrap: 'wrap' }}>
               <span className="muted small">{t('deploy.ratings')}</span>
-              {(rules.data?.ratings ?? []).map((r) => (
+              {ratingOptions.map((r) => (
                 <label key={r.id} className="row" style={{ flexDirection: 'row', gap: 4 }}>
                   <input
                     type="checkbox"
                     disabled={locked}
                     checked={!ratings || ratings.includes(r.id)}
                     onChange={(e) => {
-                      const all = (rules.data?.ratings ?? []).map((x) => x.id);
+                      const all = ratingOptions.map((x) => x.id);
                       const now = new Set(ratings ?? all);
                       if (e.target.checked) now.add(r.id);
                       else now.delete(r.id);
