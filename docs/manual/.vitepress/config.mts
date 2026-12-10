@@ -24,6 +24,7 @@ export default defineConfig({
   base, outDir: '../../dist/manual-site',
   srcExclude: ['node_modules/**', 'README.md'],
   cleanUrls: false,
+  sitemap: { hostname: `https://atelierx.cftm.net${base}` },
   // Markdown image links keep their original paths; Vite only hashes embedded images.
   // Publish originals too so readers can open full-size captures, as in the offline manual.
   async buildEnd(site) {
