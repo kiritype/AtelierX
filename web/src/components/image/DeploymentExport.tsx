@@ -1,18 +1,19 @@
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
 import { ApiError, post } from '../../api';
-import { t } from '../../i18n';
+import { t, tm } from '../../i18n';
 import { useToast } from '../Toasts';
 
-type Scope = { work?: string; character?: string; outfit?: string };
+type Scope = { work?: string; character?: string; outfit?: string; scene_folder?: string };
 
 export function DeploymentExport({ scope, close, fail }: { scope: Scope; close: () => void; fail: (err: unknown) => void }) {
   const toast = useToast();
-  const filters = { work: scope.work, character: scope.character, outfit: scope.outfit };
+  const filters = { work: scope.work, character: scope.character, outfit: scope.outfit, scene_folder: scope.scene_folder };
   const plan = useQuery<{ count: number; files: Record<string, string>; missing: string[]; collisions: string[] }>({
     queryKey: ['gallery-export', filters],
     queryFn: () => post('/api/image/gallery/export/plan', { filters }),
   });
+  const preview = plan.isSuccess && !plan.isFetching ? plan.data : undefined;
   const [busy, setBusy] = useState(false);
   const [strip, setStrip] = useState(false);
   const download = async () => {
@@ -30,7 +31,7 @@ export function DeploymentExport({ scope, close, fail }: { scope: Scope; close: 
       const url = URL.createObjectURL(await response.blob());
       const link = document.createElement('a'); link.href = url; link.download = name; link.click();
       setTimeout(() => URL.revokeObjectURL(url), 10000);
-      toast({ text: t('gallery.exported', { n: plan.data?.count ?? 0 }) }); close();
+      toast({ text: t('gallery.exported', { n: preview?.count ?? 0 }) }); close();
     } catch (err) { fail(err); } finally { setBusy(false); }
   };
   return (
@@ -40,32 +41,39 @@ export function DeploymentExport({ scope, close, fail }: { scope: Scope; close: 
         <label className="row" style={{ gap: 4, flexDirection: 'row' }}>
           <input type="checkbox" checked={strip} onChange={(e) => setStrip(e.target.checked)} />{t('gallery.strip_metadata')}
         </label>
-        {plan.data && <>
-          <div>{t('gallery.export_count', { n: plan.data.count })}</div>
+        {(plan.isPending || plan.isFetching) && <p role="status">{t('common.loading')}</p>}
+        {plan.isError && !plan.isFetching && <div className="col">
+          <p className="warn-text" role="alert">{t('gallery.export_plan_error', {
+            error: plan.error instanceof ApiError ? tm(plan.error.msg) : plan.error.message,
+          })}</p>
+          <button onClick={() => void plan.refetch()}>{t('common.retry')}</button>
+        </div>}
+        {preview && <>
+          <div>{t('gallery.export_count', { n: preview.count })}</div>
           <details>
-            <summary>{t('gallery.export_mapping', { n: Object.keys(plan.data.files).length })}</summary>
+            <summary>{t('gallery.export_mapping', { n: Object.keys(preview.files).length })}</summary>
             <div
               className="mono small faint col"
               style={{ maxHeight: 180, overflow: 'auto', gap: 4, padding: '6px 0 6px 12px' }}
             >
-              {Object.entries(plan.data.files).map(([destination, source]) => (
+              {Object.entries(preview.files).map(([destination, source]) => (
                 <div key={`${source}\0${destination}`} style={{ overflowWrap: 'anywhere' }}>
                   {source} → {destination}
                 </div>
               ))}
             </div>
           </details>
-          {plan.data.missing.length > 0 && <div className="warn-text">
-            {t('gallery.export_missing', { n: plan.data.missing.length })}
+          {preview.missing.length > 0 && <div className="warn-text">
+            {t('gallery.export_missing', { n: preview.missing.length })}
             <div className="mono small faint" style={{ maxHeight: 140, overflow: 'auto', whiteSpace: 'pre-line' }}>
-              {plan.data.missing.join('\n')}
+              {preview.missing.join('\n')}
             </div>
           </div>}
-          {plan.data.collisions.length > 0 && <div className="warn-text">{t('gallery.export_collision', { paths: plan.data.collisions.join(', ') })}</div>}
+          {preview.collisions.length > 0 && <div className="warn-text">{t('gallery.export_collision', { paths: preview.collisions.join(', ') })}</div>}
         </>}
         <div className="row" style={{ justifyContent: 'flex-end' }}>
           <button onClick={close}>{t('common.cancel')}</button>
-          <button className="primary" disabled={busy || !plan.data?.count || !!plan.data?.collisions.length} onClick={download}>{t('gallery.download_zip')}</button>
+          <button className="primary" disabled={busy || !preview?.count || !!preview?.collisions.length} onClick={download}>{t('gallery.download_zip')}</button>
         </div>
       </div>
     </div>

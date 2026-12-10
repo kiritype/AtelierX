@@ -8,6 +8,7 @@ import re
 import shutil
 from datetime import datetime
 from pathlib import Path, PurePosixPath
+from tempfile import mkdtemp
 
 from . import frontmatter, work_covers
 from .fsutil import atomic_write_text, read_json, sha256_text, write_json
@@ -33,7 +34,7 @@ def now_iso():
 
 
 def stamp():
-    return datetime.now().astimezone().strftime('%Y%m%dT%H%M%S')
+    return datetime.now().astimezone().strftime('%Y%m%dT%H%M%S%f')
 
 
 def check_name(name):
@@ -48,6 +49,11 @@ def check_id(value):
             Msg('server.works.bad_id', "Use only letters, digits, '_' and '-' (1-32 characters) for an ID.")
         )
     return value
+
+
+def new_trash_bundle(folder, label=''):
+    folder.mkdir(parents=True, exist_ok=True)
+    return Path(mkdtemp(prefix=f'{stamp()}-{label}', dir=folder))
 
 
 def trash_bundle(folder, bundle_id):
@@ -434,8 +440,11 @@ class Work:
             raise AppError(Msg('server.works.item_missing', 'The file does not exist: {path}', path=rel), 404)
         ids = []
         targets = [path]
-        items = [path] if path.is_file() else [p for p in path.rglob('*') if p.suffix in ITEM_SUFFIXES]
-        for item_path in items:
+        is_folder = path.is_dir()
+        candidates = path.rglob('*') if is_folder else (path,)
+        for item_path in candidates:
+            if item_path.suffix not in ITEM_SUFFIXES or not item_path.is_file():
+                continue
             meta = self.read_item(item_path)['meta']
             if meta.get('id'):
                 ids.append(meta['id'])
@@ -446,7 +455,7 @@ class Work:
                     ):
                         if extra.exists():
                             targets.append(extra)
-        bundle = self.app / 'trash' / f'{stamp()}-{len(list((self.app / "trash").glob("*"))) + 1:03d}'
+        bundle = new_trash_bundle(self.app / 'trash')
         size = 0
         moved = []
         for target in targets:
@@ -458,7 +467,7 @@ class Work:
             )
             shutil.move(str(target), str(dest))
             moved.append(rel_target + ('/' if dest.is_dir() else ''))
-        kind = 'folder' if path.is_dir() or not moved[0].endswith(ITEM_SUFFIXES) else 'item'
+        kind = 'folder' if is_folder else 'item'
         write_json(
             bundle / 'entry.json',
             {
@@ -682,9 +691,8 @@ class WorkStore:
     def delete(self, work_id):
         work = self.get(work_id)
         work_id = work.id
-        bundle = self.paths.data_trash / f'{stamp()}-{work_id}'
         size = sum(f.stat().st_size for f in work.folder.rglob('*') if f.is_file())
-        bundle.mkdir(parents=True)
+        bundle = new_trash_bundle(self.paths.data_trash, f'{work_id}-')
         shutil.move(str(work.folder), str(bundle / 'files' / work.name))
         write_json(
             bundle / 'entry.json',

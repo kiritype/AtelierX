@@ -588,3 +588,115 @@ it('applies composition, expression and background from a scene without changing
     })]),
   }));
 });
+
+it('filters single scenes by folder and tags and never drops scenes whose folder is unknown or unloaded', async () => {
+  await act(async () => {
+    qc.setQueryData(['image-lib', 'expressions', 'synthetic'], {
+      cafe: { id: 'cafe', name: 'Cafe smile', folder: 'city', prompt: ['cafe', 'coffee'] },
+      rain: { id: 'rain', name: 'Rain walk', folder: 'weather', prompt: ['rain', 'umbrella'], group: 'Outdoor' },
+      orphan: { id: 'orphan', name: 'Orphan scene', folder: 'missing-folder', prompt: ['rooftop'] },
+    });
+    qc.setQueryData(['scene-folders', 'synthetic'], [
+      { id: 'city', name: 'City scenes', scope: 'work', revision: 'r1' },
+      { id: 'weather', name: 'Weather', scope: 'global', revision: 'r2' },
+    ]);
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  const materials = host.querySelector('.prompt-materials[aria-label="' + t('materials.title') + '"]')!;
+  const sceneSelect = [...materials.querySelectorAll('label')].find(el => el.textContent?.startsWith(t('materials.expression')))!.querySelector('select')!;
+  const folderSelect = [...materials.querySelectorAll('label')].find(el => el.textContent?.startsWith(t('scene.folders')))!.querySelector('select')!;
+  const search = materials.querySelector<HTMLInputElement>(`input[aria-label="${t('scene.search')}"]`)!;
+  const optionValues = () => [...sceneSelect.options].map(option => option.value).filter(Boolean);
+
+  // Unknown folder scene falls back to unfiled instead of disappearing.
+  expect(optionValues()).toEqual(['orphan', 'cafe', 'rain']);
+
+  // Filter by unfiled includes the orphan scene.
+  await act(async () => {
+    folderSelect.value = 'unfiled';
+    folderSelect.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(optionValues()).toEqual(['orphan']);
+
+  // Reset to all folders and search by legacy group/tag.
+  await act(async () => {
+    folderSelect.value = '';
+    folderSelect.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, 'Outdoor');
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  expect(optionValues()).toEqual(['rain']);
+
+  // Apply the searched scene.
+  await act(async () => {
+    sceneSelect.value = 'rain';
+    sceneSelect.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await click(t('materials.apply_expression'));
+  await click(t('single.run'));
+  expect(post).toHaveBeenCalledWith('/api/works/synthetic/image/single', expect.objectContaining({
+    prompt_sources: expect.arrayContaining([expect.objectContaining({ kind: 'expression', id: 'rain', positive: 'rain, umbrella' })]),
+  }));
+});
+
+it('queues multiple single images, warns on fixed seed, switches batch results, and cancels remaining jobs', async () => {
+  await edit(positive(), 'misty harbor');
+  const countField = host.querySelector<HTMLInputElement>(`input[aria-label="${t('single.count')}"]`)!;
+  const setField = async (input: HTMLInputElement, value: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+
+  // Invalid count disables run and shows range warning.
+  await setField(countField, '0');
+  expect(host.textContent).toContain(t('single.count_range'));
+  expect(button(t('single.run')).disabled).toBe(true);
+
+  await setField(countField, '51');
+  expect(host.textContent).toContain(t('single.count_range'));
+  expect(button(t('single.run')).disabled).toBe(true);
+
+  // Valid count=3 updates run label and warns when a fixed seed is set.
+  await setField(countField, '3');
+  expect(host.textContent).not.toContain(t('single.fixed_seed_warning'));
+  const seedField = host.querySelector<HTMLInputElement>('[data-setting="seed"] input')!;
+  await setField(seedField, '42');
+  expect(host.textContent).toContain(t('single.fixed_seed_warning'));
+  await setField(seedField, '-1');
+  expect(host.textContent).not.toContain(t('single.fixed_seed_warning'));
+
+  vi.mocked(post).mockImplementation(async (url, body) => {
+    if (url === '/api/works/synthetic/image/single') {
+      const n = (body as { count?: number }).count ?? 1;
+      const ids = Array.from({ length: n }, (_, i) => `batch-${i + 1}`);
+      const actual = { positive: 'misty harbor', negative: '', settings: { family: 'anima' } };
+      const req = { ...actual, service: 'comfyui' as const, preset_id: '' };
+      rows = [
+        { id: ids[0], status: 'done', created_at: '2026-12-09', service: 'comfyui', seed: 11, path: '_single/synthetic/1.png', image_url: '/img/1.png', request: req, actual },
+        { id: ids[1], status: 'running', created_at: '2026-12-09', service: 'comfyui', seed: 22, request: req, actual },
+        { id: ids[2], status: 'queued', created_at: '2026-12-09', service: 'comfyui', seed: 33, request: req, actual },
+      ];
+      return { job_id: ids[0], job_ids: ids, count: n };
+    }
+    if (url.endsWith('/cancel')) return { ok: true };
+    throw new Error('Unexpected POST ' + url);
+  });
+
+  await click(t('single.run_count', { n: 3 }));
+  expect(post).toHaveBeenCalledWith('/api/works/synthetic/image/single', expect.objectContaining({ count: 3, positive: 'misty harbor' }));
+  await vi.waitFor(() => expect(host.textContent).toContain(t('single.batch_progress', { done: 1, total: 3 })));
+
+  // Switch to the second result via batch pill and cancel all remaining active jobs.
+  const pills = [...host.querySelectorAll<HTMLButtonElement>('.single-batch-pill')];
+  expect(pills).toHaveLength(3);
+  await act(async () => pills[1].click());
+  expect(pills[1].getAttribute('aria-pressed')).toBe('true');
+
+  const cancelAll = host.querySelector<HTMLButtonElement>('.single-batch-head button')!;
+  expect(cancelAll.textContent).toBe(t('single.cancel_all', { n: 2 }));
+  await act(async () => cancelAll.click());
+  expect(post).toHaveBeenCalledWith('/api/image/jobs/batch-2/cancel');
+  expect(post).toHaveBeenCalledWith('/api/image/jobs/batch-3/cancel');
+});

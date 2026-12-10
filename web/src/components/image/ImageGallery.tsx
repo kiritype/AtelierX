@@ -15,6 +15,7 @@ import GalleryToolSend from './GalleryToolSend';
 import GalleryDetailFrame from './GalleryDetailFrame';
 import GalleryRecord from './GalleryRecord';
 import type { GenerationRecord, GenerationSettings, ReviewHistoryEntry } from '../../imageTypes';
+import { useSceneFolders } from '../../lib/scenes';
 import { useReferenceNames } from './useReferenceNames';
 
 export type GalleryItem = {
@@ -117,6 +118,7 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
   const libraryWork = fullLibrary ? '' : workId;
   const [filters, setFilters] = useState({
     expression: '',
+    scene_folder: '',
     rating: '',
     human_status: '',
     auto_status: '',
@@ -152,6 +154,7 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
     for (const [k, v] of Object.entries({
       ...scope,
       expression: filters.expression,
+      scene_folder: filters.scene_folder,
       rating: filters.rating,
       human_status: filters.human_status,
       auto_status: filters.auto_status,
@@ -163,6 +166,7 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
     return p.toString();
   }, [scope, filters, page, snapshot, libraryWork]);
 
+  const sceneFolders = useSceneFolders(scope.work || libraryWork || undefined);
   const tree = useQuery<Tree>({
     queryKey: ['gallery-tree', libraryWork || null],
     queryFn: () => get(`/api/image/gallery/tree${libraryWork ? `?library_work=${encodeURIComponent(libraryWork)}` : ''}`),
@@ -300,6 +304,9 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
   };
   const changeScope = (next: Scope) => {
     closeDetail();
+    if ((next.work || libraryWork) !== (scope.work || libraryWork)) {
+      setFilters(current => ({ ...current, scene_folder: '' }));
+    }
     setScope(next);
     setPage(1);
     setSnapshot('');
@@ -309,7 +316,7 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
     closeDetail();
     setFullLibrary(showFullLibrary);
     setScope({});
-    setFilters({ expression: '', rating: '', human_status: '', auto_status: '', adopted: false, latest: false, sort: 'newest' });
+    setFilters({ expression: '', scene_folder: '', rating: '', human_status: '', auto_status: '', adopted: false, latest: false, sort: 'newest' });
     setPage(1);
     setSnapshot('');
     setSelected(new Set());
@@ -467,6 +474,17 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
           <strong className="gallery-scope-path" title={scopePath}>{scopePath}</strong>
         </div>
         <div className="gallery-toolbar row">
+          {(sceneFolders.data ?? []).length > 0 && (
+            <select aria-label={t('scene.folders')} value={filters.scene_folder} onChange={(e) => changeFilter({ scene_folder: e.target.value })}>
+              <option value="">{t('gallery.all_scene_folders')}</option>
+              <option value="unfiled">{t('scene.unfiled')}</option>
+              {(sceneFolders.data ?? []).map((folder) => (
+                <option key={folder.id} value={folder.id}>
+                  {folder.name} · {t('lib.scope.' + folder.scope)}
+                </option>
+              ))}
+            </select>
+          )}
           <select value={filters.expression} onChange={(e) => changeFilter({ expression: e.target.value })}>
             <option value="">{t('gallery.all_expressions')}</option>
             {(tree.data?.expressions ?? []).map((x) => (
@@ -638,7 +656,7 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
           remove={(paths) => remove(paths).then((done) => done && closeDetail())}
         />
       )}
-      {exporting && <DeploymentExport scope={exportScope} close={() => setExporting(false)} fail={fail} />}
+      {exporting && <DeploymentExport scope={{ ...exportScope, scene_folder: filters.scene_folder || undefined }} close={() => setExporting(false)} fail={fail} />}
       {uploading && <DeployUpload scope={exportScope} editCode={editDeployCode} close={() => setUploading(false)} fail={fail} />}
       {trashOpen && <TrashDialog close={() => setTrashOpen(false)} fail={fail} onChange={reload} />}
     </div>

@@ -1,6 +1,9 @@
 """Snapshot paths, ids and digests never reach files outside the work folder or the snapshot store."""
 
 import json
+from pathlib import Path
+
+import pytest
 
 from atelierx.core.snapshots import Snapshots
 from atelierx.core.works import Work
@@ -89,3 +92,69 @@ def test_restoring_an_unchanged_file_reports_nothing(unlocked, tmp_path):
         unlocked.post(f'/api/works/{wid}/snapshots/{sid}/restore', json={'paths': ['메인.md']}).json() == []
     )
     assert (folder / '메인.md').read_bytes() == before
+
+
+@pytest.mark.parametrize('failure', ['missing', 'unreadable', 'bad_content'])
+def test_restore_preflights_changed_objects_before_first_write(unlocked, tmp_path, monkeypatch, failure):
+    wid, folder, _ = install(unlocked, tmp_path)
+    a, b = folder / 'a.md', folder / 'b.md'
+    a.write_bytes(b'original A')
+    b.write_bytes(b'original B')
+    snaps = Snapshots(Work(folder))
+    sid = snaps.create()['id']
+    obj = snaps._object(snaps.get(sid)['files']['b.md'])
+    a.write_bytes(b'edited A')
+    b.write_bytes(b'edited B')
+    if failure == 'missing':
+        obj.unlink()
+    elif failure == 'unreadable':
+        read = Path.read_bytes
+
+        def fail_read(path):
+            if path == obj:
+                raise PermissionError('file in use')
+            return read(path)
+
+        monkeypatch.setattr(Path, 'read_bytes', fail_read)
+    else:
+        obj.write_bytes(b'corrupted')
+
+    url = f'/api/works/{wid}/snapshots/{sid}/restore'
+    response = unlocked.post(url, json={})
+    assert response.status_code == 400
+    assert response.json()['error']['key'] == 'server.snapshots.damaged'
+    assert (a.read_bytes(), b.read_bytes()) == (b'edited A', b'edited B')
+    assert unlocked.post(url, json={'paths': ['a.md']}).json() == ['a.md']
+    assert (a.read_bytes(), b.read_bytes()) == (b'original A', b'edited B')
+
+
+@pytest.mark.parametrize('external_change', ['work_file', 'snapshot_object'])
+def test_restore_uses_prepared_data_and_checks_for_edits_before_writing(
+    unlocked, tmp_path, monkeypatch, external_change
+):
+    wid, folder, _ = install(unlocked, tmp_path)
+    snaps = Snapshots(Work(folder))
+    name = 'draft.md'
+    manuscript = folder / name
+    manuscript.write_bytes(b'original')
+    snapshot = snaps.create()
+    obj = snaps._object(snapshot['files'][name])
+    manuscript.write_bytes(b'edited')
+    create = Snapshots.create
+
+    def change_after_staging(self, reason='manual', *args, **kwargs):
+        if reason == 'before_restore':
+            if external_change == 'work_file':
+                manuscript.write_bytes(b'newer edit')
+            else:
+                obj.write_bytes(b'no longer the source')
+        return create(self, reason, *args, **kwargs)
+
+    monkeypatch.setattr(Snapshots, 'create', change_after_staging)
+    response = unlocked.post(f'/api/works/{wid}/snapshots/{snapshot["id"]}/restore', json={'paths': [name]})
+    if external_change == 'work_file':
+        assert response.status_code == 409 and response.json()['error']['key'] == 'server.snapshots.changed'
+        assert manuscript.read_bytes() == b'newer edit'
+    else:
+        assert response.status_code == 200 and response.json() == [name]
+        assert manuscript.read_bytes() == b'original'

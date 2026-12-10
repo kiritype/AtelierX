@@ -1,7 +1,6 @@
 """Settings, screen state, the vault and platform presets."""
 
-import asyncio
-
+from starlette.concurrency import run_in_threadpool
 from starlette.routing import Route
 
 from ..core import guidelines, personas
@@ -110,8 +109,12 @@ async def vault_delete(request):
 
 async def vault_password(request):
     data = await body(request)
-    await asyncio.to_thread(st(request).vault.change_password, data.get('old', ''), data.get('new', ''))
-    st(request).password_change_suggested = False
+    s = st(request)
+    async with s.auth_lock:
+        if not s.sessions.valid(request.cookies.get(s.cookie_name)):
+            raise AppError(Msg('server.auth.required', 'Unlock the app first.'), 401)
+        await run_in_threadpool(s.vault.change_password, data.get('old', ''), data.get('new', ''))
+        s.password_change_suggested = False
     return ok()
 
 

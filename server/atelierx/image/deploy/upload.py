@@ -126,6 +126,11 @@ class DeployUploads:
         # Left out or null: every rating. A list, even an empty one, is the choice (empty: nothing to upload).
         ratings = body.get('ratings')
         ratings = set(ratings) if isinstance(ratings, list) else None
+        # Left out or null: every scene folder. '' or 'unfiled' matches scenes without a folder.
+        folders = body.get('folders')
+        folders = (
+            {'' if f in ('', 'unfiled') else str(f) for f in folders} if isinstance(folders, list) else None
+        )
         overrides = body.get('paths') if isinstance(body.get('paths'), dict) else {}
 
         export = (
@@ -151,6 +156,9 @@ class DeployUploads:
             if item is None or (ratings is not None and item.get('rating') not in ratings):
                 continue
             expression = expressions.get(item['expression_id']) or {}
+            scene_folder = str(expression.get('folder') or '')
+            if folders is not None and scene_folder not in folders:
+                continue
             values = {
                 'work': item['work_id'],
                 'character': item['character_id'],
@@ -170,6 +178,7 @@ class DeployUploads:
                     'expression_name': item.get('expression_name') or expression.get('name') or '',
                     'expression_code': values['expression'],
                     'rating': item.get('rating') or '',
+                    'scene_folder': scene_folder,
                     'auto_path': auto,
                     'path': dest,
                     'edited': bool(overrides.get(source)),

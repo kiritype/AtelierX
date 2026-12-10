@@ -80,23 +80,76 @@ async function expectRequest(expressionIds: string[], action = 'gen.preview') {
   expect(request.targets).toEqual(expressionIds.map(target));
 }
 
+it('includes scenes pointing to a missing folder in the unfiled count and batch request', async () => {
+  qc.setQueryData(['scene-folders', 'work'], [{ id: 'known', name: 'Known', scope: 'work' }]);
+  qc.setQueryData(['image-lib', 'expressions', 'work'], {
+    shared: { ...expressions.shared, folder: 'deleted-folder' },
+    anima: { ...expressions.anima, folder: 'known' },
+    loose: { ...expressions.shared, id: 'loose', name: 'Loose' },
+  });
+  await render();
+  const option = host.querySelector<HTMLOptionElement>('option[value="unfiled"]')!;
+  expect(option.textContent).toContain('(2)');
+  const select = option.closest('select')!;
+  await act(async () => {
+    select.value = 'unfiled';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(shown()).toEqual([t('scene.select_folder'), 'Shared smile', 'Loose']);
+  await click(host.querySelector<HTMLInputElement>(`input[aria-label="${t('gen.table.all')}"]`)!);
+  await click(box(t('scene.select_folder')));
+  await expectRequest(['shared', 'loose'], 'gen.enqueue');
+});
+
+it('restores target defaults after switching from an explicit common preset to an empty one', async () => {
+  const base = { service: 'novelai', family: 'novelai', tags: [], settings: {}, artist: { positive: '', negative: '' } };
+  qc.setQueryData(['image-presets'], [
+    { ...base, id: 'custom', name: 'Custom', common: ['special'] },
+    { ...base, id: 'defaults', name: 'Defaults', common: [] },
+  ]);
+  qc.setQueryData(['image-lib', 'common', 'work'], {
+    regular: { id: 'regular', name: 'Regular', targets: ['novelai'], default: true },
+    special: { id: 'special', name: 'Special', targets: [], default: false },
+    comfy: { id: 'comfy', name: 'Comfy only', targets: ['anima'], default: true },
+  });
+  sendToGenerate([target('shared')]);
+  await render();
+  const usePreset = (id: string) => act(async () => {
+    window.dispatchEvent(new CustomEvent(PRESET_HANDOFF, { detail: id }));
+  });
+  const expectCommons = async (action: string, ids: string[]) => {
+    await click(button(t(action)));
+    expect(vi.mocked(post).mock.lastCall?.[1]).toMatchObject({ common_ids: ids });
+  };
+  await usePreset('custom');
+  await expectCommons('gen.preview', ['special']);
+  await usePreset('defaults');
+  await expectCommons('gen.preview', ['regular']);
+  await click(box('Regular'));
+  await expectCommons('gen.preview', []);
+  await click(box('Regular'));
+  await expectCommons('gen.enqueue', ['regular']);
+});
+
 it('filters expressions and select-all by service, retaining shared and previous selections', async () => {
   await render();
-  expect(shown()).toEqual(['General', 'Shared smile', 'Anima smile']);
+  expect(shown()).toEqual([t('scene.select_shown'), 'Shared smile', 'Anima smile']);
+  expect(host.textContent).not.toContain('General');
+  expect(host.textContent).not.toContain('NAI group');
   await click(host.querySelector<HTMLInputElement>(`input[aria-label="${t('gen.table.all')}"]`)!);
-  await click(box('General'));
+  await click(box(t('scene.select_shown')));
   expectTotal(2);
   await expectRequest(['shared', 'anima'], 'gen.enqueue');
 
   await click(button('NovelAI'));
-  expect(shown()).toEqual(['General', 'Shared smile', 'NAI smile', 'NAI group', 'NAI extra']);
+  expect(shown()).toEqual([t('scene.select_shown'), 'Shared smile', 'NAI smile', 'NAI extra']);
   expectTotal(1);
-  await click(box('General'));
-  expectTotal(2);
-  await expectRequest(['shared', 'nai']);
+  await click(box(t('scene.select_shown')));
+  expectTotal(3);
+  await expectRequest(['shared', 'nai', 'naiExtra']);
 
   await click(button('PixAI'));
-  expect(shown()).toEqual(['General', 'Shared smile', 'PixAI smile']);
+  expect(shown()).toEqual([t('scene.select_shown'), 'Shared smile', 'PixAI smile']);
   expectTotal(1);
   await expectRequest(['shared'], 'gen.enqueue');
 
@@ -111,14 +164,14 @@ it('updates expression visibility and requests when the ComfyUI model family cha
   await click(host.querySelector<HTMLInputElement>(`input[aria-label="${t('gen.table.all')}"]`)!);
   await click(box('Anima smile'));
   await click(button('SDXL·IL'));
-  expect(shown()).toEqual(['General', 'Shared smile', 'SDXL smile']);
+  expect(shown()).toEqual([t('scene.select_shown'), 'Shared smile', 'SDXL smile']);
   expectTotal(0);
   expect(button(t('gen.preview')).disabled).toBe(true);
   expect(button(t('gen.enqueue')).disabled).toBe(true);
   await click(box('SDXL smile'));
   await expectRequest(['sdxl']);
   await click(button('MOSS Beta'));
-  expect(shown()).toEqual(['General', 'Shared smile', 'MOSS smile']);
+  expect(shown()).toEqual([t('scene.select_shown'), 'Shared smile', 'MOSS smile']);
   expectTotal(0);
   await click(box('MOSS smile'));
   await expectRequest(['moss']);
@@ -147,7 +200,7 @@ it('filters board combinations after library loading and after a preset changes 
 it('rechecks selected expressions when their library targets change', async () => {
   await render();
   await click(host.querySelector<HTMLInputElement>(`input[aria-label="${t('gen.table.all')}"]`)!);
-  await click(box('General'));
+  await click(box(t('scene.select_shown')));
   await act(async () => {
     qc.setQueryData(['image-lib', 'expressions', 'work'], { ...expressions, anima: { ...expressions.anima, targets: ['novelai'] } });
   });

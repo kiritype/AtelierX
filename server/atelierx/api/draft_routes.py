@@ -2,7 +2,7 @@
 
 from starlette.routing import Route
 
-from ..core import authoring, guidelines, review
+from ..core import authoring, guidelines, review, revisions
 from ..core import draft_apply as draft_apply_module
 from ..core.drafts import Drafts
 from ..core.i18n import AppError, Msg
@@ -16,26 +16,48 @@ async def drafts_list(request):
 
 
 async def draft_get(request):
-    return ok(Drafts(work_of(request)).get(request.path_params['did']))
+    doc = Drafts(work_of(request)).get(request.path_params['did'])
+    if doc['kind'] == 'compression':
+        doc['composition_revision'] = revisions.of(doc.get('composition'))
+    return ok(doc)
+
+
+def _check_composition(doc, data, *, saving=False):
+    if not saving and (doc['kind'] != 'compression' or 'composition_revision' not in data):
+        return
+    if doc['status'] != 'pending':
+        raise AppError(Msg('server.drafts.not_pending', 'This draft has already been handled.'), 409)
+    if 'composition_revision' in data:
+        revisions.check(data.pop('composition_revision'), revisions.of(doc.get('composition')))
 
 
 async def draft_composition(request):
     drafts = Drafts(work_of(request))
+    composition = await body(request)
     doc = drafts.get(request.path_params['did'])
-    doc['composition'] = await body(request)
+    _check_composition(doc, composition, saving=True)
+    doc['composition'] = composition
     drafts.save(request.path_params['did'], doc)
-    return ok()
+    return ok({'ok': True, 'composition_revision': revisions.of(composition)})
 
 
 async def draft_apply(request):
     work = work_of(request)
-    if Drafts(work).get(request.path_params['did'])['kind'] == 'text_edit':
+    data = await body(request)
+    doc = Drafts(work).get(request.path_params['did'])
+    if doc['kind'] == 'text_edit':
         return await editor_routes.apply_edit(request)
-    return ok(draft_apply_module.apply(work, request.path_params['did'], await body(request)))
+    _check_composition(doc, data)
+    return ok(draft_apply_module.apply(work, request.path_params['did'], data))
 
 
 async def draft_discard(request):
-    return ok(Drafts(work_of(request)).set_status(request.path_params['did'], 'discarded'))
+    drafts = Drafts(work_of(request))
+    data = await body(request)
+    did = request.path_params['did']
+    if 'composition_revision' in data:
+        _check_composition(drafts.get(did), data)
+    return ok(drafts.set_status(did, 'discarded'))
 
 
 def work_guideline(s, work, name):

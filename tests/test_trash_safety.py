@@ -62,3 +62,59 @@ def test_a_damaged_entry_restores_nothing(unlocked, work, tmp_path):
         assert unlocked.post(f'/api/works/{wid}/trash/{bid}/restore').status_code == 400, bad
         assert not (folder / '메인.md').exists()
     assert not (tmp_path / 'data' / 'works' / 'outside.md').exists()
+
+
+def test_plain_files_and_directories_with_item_suffix_round_trip(unlocked, work):
+    wid, folder = work
+    (folder / 'plain.bin').write_bytes(bytes([0, 255]))
+    inner = folder / 'outer' / 'chapter.md'
+    inner.mkdir(parents=True)
+    (inner / 'entry.md').write_text('entry', encoding='utf-8')
+    for rel, kind in [('plain.bin', 'item'), ('outer', 'folder')]:
+        deleted = unlocked.delete(f'/api/works/{wid}/file', params={'path': rel})
+        assert deleted.status_code == 200, deleted.text
+        bundle = deleted.json()['bundle']
+        restored = unlocked.post(f'/api/works/{wid}/trash/{bundle}/restore')
+        assert restored.status_code == 200 and restored.json()['kind'] == kind
+    assert (folder / 'plain.bin').read_bytes() == bytes([0, 255])
+    assert (inner / 'entry.md').read_text(encoding='utf-8') == 'entry'
+
+
+def test_trash_entries_do_not_collide_when_the_clock_stands_still(unlocked, monkeypatch):
+    monkeypatch.setattr('atelierx.core.works.stamp', lambda: '20261210T100000')
+    store = unlocked.app.state.app.works
+    original = store.create('First', 'W090')
+    for name in ('a.md', 'b.md', 'c.md'):
+        (original.folder / name).write_bytes(name.encode())
+    first = original.delete('a.md')['bundle']
+    second = original.delete('b.md')['bundle']
+    original.purge_trash(first)
+    third = original.delete('c.md')['bundle']
+    assert second != third
+    original.restore_trash(second)
+    original.restore_trash(third)
+
+    first_work = store.delete(original.id)['bundle']
+    store.create('Second', 'W090')
+    second_work = store.delete('W090')['bundle']
+    assert first_work != second_work
+    store.restore(second_work)
+    store.restore(first_work)
+    assert (original.folder / 'b.md').read_bytes() == b'b.md'
+
+
+def test_restore_accepts_existing_work_and_item_trash_names(unlocked, work):
+    wid, folder = work
+    item = Work(folder)
+    name = 'legacy.md'
+    (folder / name).write_bytes(b'legacy')
+    recent = item.delete(name)['bundle']
+    old_item = '20260701T121314-001'
+    (item.app / 'trash' / recent).rename(item.app / 'trash' / old_item)
+    item.restore_trash(old_item)
+    store = unlocked.app.state.app.works
+    recent = store.delete(wid)['bundle']
+    old_work = f'20260701T121314-{wid}'
+    (store.paths.data_trash / recent).rename(store.paths.data_trash / old_work)
+    store.restore(old_work)
+    assert (folder / name).read_bytes() == b'legacy'

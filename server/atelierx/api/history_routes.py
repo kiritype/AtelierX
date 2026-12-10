@@ -1,5 +1,7 @@
 """Snapshots (09-snapshots) and export."""
 
+from contextlib import contextmanager
+
 from starlette.routing import Route
 
 from ..core import exporter, work_covers
@@ -51,21 +53,20 @@ async def snap_restore(request):
     s = st(request)
     with s.admission.exclusive(s.busy_work):
         snaps = Snapshots(work_of(request))
-        for path, digest in snaps.get(request.path_params['sid'])['files'].items():
-            snaps.path_in_work(path)
-            snaps._object(digest)
-        for path in data.get('paths') or ():
-            snaps.path_in_work(path)
-        before = snaps.create('before_uuid_restore', force=True)['id']
-        try:
-            result = snaps.restore(request.path_params['sid'], data.get('paths'))
-            migrate_runtime_guarded(s)
-        except BaseException:
-            s.admission.seal()
-            snaps.restore(before)
-            migrate_runtime(s.image)
-            s.admission.unseal()
-            raise
+
+        @contextmanager
+        def migrate_or_rollback(checkpoint):
+            try:
+                yield
+                migrate_runtime_guarded(s)
+            except BaseException:
+                s.admission.seal()
+                snaps.restore(checkpoint)
+                migrate_runtime(s.image)
+                s.admission.unseal()
+                raise
+
+        result = snaps.restore(request.path_params['sid'], data.get('paths'), apply_guard=migrate_or_rollback)
     return ok(result)
 
 

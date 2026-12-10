@@ -102,6 +102,7 @@ beforeEach(() => {
       street: { id: 'street', name: 'Street', targets: ['moss'] },
       layout: { id: 'layout', name: 'Layout', moss_layout: { mode: 'layout' } },
     };
+    if (url === '/api/image/scene-folders') return [];
     if (url.endsWith('/catalog')) return catalog;
     if (url.endsWith('/presets')) return presets;
     if (url === '/api/image/queue?paused_only=true') return { paused: false };
@@ -193,8 +194,8 @@ it('previews and queues just the selected emotions with shared settings while ke
   const form = host.querySelector<HTMLFormElement>('form.reference-emotions')!;
   expect(host.querySelector('[data-slot="a"] img')?.getAttribute('src')).toBe(reference.url);
   expect(host.querySelector('[data-slot="b"], .reference-subject-description, textarea')).toBeNull();
-  await vi.waitFor(() => expect(form.querySelectorAll('input[type="checkbox"]')).toHaveLength(2));
-  const [happy, sad] = [...form.querySelectorAll<HTMLInputElement>('input[type="checkbox"]')];
+  await vi.waitFor(() => expect(form.querySelectorAll('.reference-emotion-choices input[type="checkbox"]')).toHaveLength(2));
+  const [happy, sad] = [...form.querySelectorAll<HTMLInputElement>('.reference-emotion-choices input[type="checkbox"]')];
   expect(form.textContent).not.toContain('Startled');
   const preview = () => button(t('reference.emotions_preview_action'));
   const queue = () => button(t('reference.emotions_queue'));
@@ -677,4 +678,120 @@ it('restores a legacy Anima result as one subject and preserves its guidance', a
   expect(host.querySelector<HTMLSelectElement>('.reference-adapter select')?.value).toBe('anima_v2');
   expect(host.querySelector<HTMLInputElement>('.reference-guidance input')?.value).toBe('7');
   expect(host.querySelector('[data-slot="b"]')).toBeNull();
+});
+
+it('filters reference emotions by scene folder and tags while keeping hidden selections', async () => {
+  standaloneDraft = { reference };
+  const baseGet = vi.mocked(get).getMockImplementation()!;
+  vi.mocked(get).mockImplementation(async url => {
+    if (url === '/api/image/library/expressions') return {
+      happy: { id: 'happy', name: 'Happy', folder: 'daily', prompt: ['smile', 'cafe'] },
+      shy: { id: 'shy', name: 'Shy', folder: 'daily', prompt: ['blush'] },
+      rain: { id: 'rain', name: 'Rain', prompt: ['rain'], group: 'Outdoor' },
+    };
+    if (url === '/api/image/scene-folders') return [
+      { id: 'daily', name: 'Daily', scope: 'global', revision: 'r1' },
+    ];
+    return baseGet(url);
+  });
+  vi.mocked(post).mockImplementation(async (url, body) => {
+    if (url === emotionEndpoint + '/preview') {
+      const ids = (body as { expression_ids: string[] }).expression_ids;
+      return {
+        revision: 'rev-1',
+        rows: ids.map(id => ({
+          expression_id: id, expression_name: id, composition_id: null, composition_name: null,
+          composition_omitted: false, positive: id, negative: '',
+        })),
+      };
+    }
+    throw new Error('Unexpected POST ' + url);
+  });
+  await render(true, null);
+  await vi.waitFor(() => expect(button(t('reference.emotions_mode'))).toBeTruthy());
+  await act(async () => button(t('reference.emotions_mode')).click());
+  const form = host.querySelector<HTMLFormElement>('form.reference-emotions')!;
+  await vi.waitFor(() => expect(form.querySelectorAll('.reference-emotion-choices input[type="checkbox"]')).toHaveLength(3));
+
+  // Filter to Daily folder and select the entire folder.
+  const folderSelect = form.querySelector<HTMLSelectElement>('select')!;
+  await changeSelect(folderSelect, 'daily');
+  expect([...form.querySelectorAll('.reference-emotion-options .reference-emotion-choices label')].map(el => el.textContent?.trim())).toEqual(['Happy', 'Shy']);
+  const selectFolder = [...form.querySelectorAll('.reference-emotion-toolbar label')]
+    .find(el => el.textContent?.trim() === t('scene.select_folder'))!
+    .querySelector<HTMLInputElement>('input')!;
+  await act(async () => selectFolder.click());
+
+  // Switch to Unfiled and search by legacy group: previous 2 selections stay active and are reported as hidden.
+  await changeSelect(folderSelect, 'unfiled');
+  expect(form.textContent).toContain(t('scene.selected_hidden', { n: 2 }));
+  const search = form.querySelector<HTMLInputElement>(`input[aria-label="${t('scene.search')}"]`)!;
+  await changeText(search, 'Outdoor');
+  expect([...form.querySelectorAll('.reference-emotion-options .reference-emotion-choices label')].map(el => el.textContent?.trim())).toEqual(['Rain']);
+  await act(async () => form.querySelector<HTMLInputElement>('.reference-emotion-options input[type="checkbox"]')!.click());
+
+  // Preview sends all 3 selected scenes (2 hidden + 1 visible).
+  await act(async () => button(t('reference.emotions_preview_action')).click());
+  expect(post).toHaveBeenCalledWith(emotionEndpoint + '/preview', {
+    family: 'anima',
+    expression_ids: ['happy', 'shy', 'rain'],
+    composition: { mode: 'none' },
+  });
+});
+
+
+it('keeps Enter in the emotion search from submitting a reviewed batch', async () => {
+  standaloneDraft = { reference };
+  vi.mocked(post).mockResolvedValueOnce({
+    revision: 'reviewed', rows: [{ expression_id: 'happy', expression_name: 'Happy', positive: 'smile', negative: '' }],
+  });
+  await render(true, null);
+  await vi.waitFor(() => expect(button(t('reference.emotions_mode'))).toBeTruthy());
+  await act(async () => button(t('reference.emotions_mode')).click());
+  const form = host.querySelector<HTMLFormElement>('form.reference-emotions')!;
+  const choices = '.reference-emotion-choices input[type="checkbox"]';
+  await vi.waitFor(() => expect(form.querySelectorAll(choices)).toHaveLength(2));
+  await act(async () => form.querySelector<HTMLInputElement>(choices)!.click());
+  await act(async () => button(t('reference.emotions_preview_action')).click());
+  const queue = button(t('reference.emotions_queue'));
+  await vi.waitFor(() => expect(queue.disabled).toBe(false));
+
+  const search = form.querySelector<HTMLInputElement>('input[type="search"]')!;
+  await changeText(search, 'Sad');
+  expect(form.textContent).toContain(t('scene.selected_hidden', { n: 1 }));
+  search.focus();
+  await act(async () => {
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true });
+    // Synthetic key events omit the browser's implicit submit via the default submit button.
+    if (search.dispatchEvent(enter)) {
+      const defaultSubmit = form.querySelector<HTMLButtonElement>('button[type="submit"]');
+      if (defaultSubmit) defaultSubmit.click();
+      else form.requestSubmit();
+    }
+  });
+  expect(vi.mocked(post).mock.calls.map(([url]) => url)).toEqual([emotionEndpoint + '/preview']);
+  expect(queue.disabled).toBe(false);
+});
+
+it('finds an emotion by a linked composition tag on a cold cache', async () => {
+  standaloneDraft = { reference };
+  const baseGet = vi.mocked(get).getMockImplementation()!;
+  vi.mocked(get).mockImplementation(async url => {
+    if (url === '/api/image/library/expressions') return {
+      smile: { id: 'smile', name: 'Smile', prompt: ['smiling'], composition: 'dock' },
+      frown: { id: 'frown', name: 'Frown' },
+    };
+    if (url === '/api/image/library/compositions') return {
+      dock: { id: 'dock', name: 'Dock', prompt: ['harbor lights'] },
+    };
+    return baseGet(url);
+  });
+  await render(true, null);
+  await vi.waitFor(() => expect(button(t('reference.emotions_mode'))).toBeTruthy());
+  await act(async () => button(t('reference.emotions_mode')).click());
+  const form = host.querySelector<HTMLFormElement>('form.reference-emotions')!;
+  await vi.waitFor(() => expect(form.querySelectorAll('.reference-emotion-options label')).toHaveLength(2));
+  await act(async () => form.querySelector<HTMLInputElement>('input[value="linked"]')!.click());
+  await changeText(form.querySelector<HTMLInputElement>('input[type="search"]')!, 'harbor lights');
+  await vi.waitFor(() => expect([...form.querySelectorAll('.reference-emotion-options label')].map(el => el.textContent)).toEqual(['Smile']));
 });

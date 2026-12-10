@@ -89,7 +89,10 @@ export default function LibraryImport({
     >
       <div className="row" style={{ gap: 8 }}>
         <span className="muted">{t('lib.share.scope')}</span>
-        <select value={scope} onChange={(e) => setScope(e.target.value as 'global' | 'work')}>
+        <select value={scope} disabled={busy} onChange={(e) => {
+          setChoices({});
+          setScope(e.target.value as 'global' | 'work');
+        }}>
           <option value="global">{t('lib.scope.global')}</option>
           <option value="work">{t('lib.scope.work')}</option>
         </select>

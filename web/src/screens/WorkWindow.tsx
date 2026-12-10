@@ -73,6 +73,8 @@ export default function WorkWindow({ workId, help, initialDeployCode, onOpenWork
   const [llmBusy, setLlmBusy] = useState(false);
   const jobs = useQuery<Job[]>({ queryKey: ['jobs'], queryFn: () => get('/api/jobs') });
   const [tabs, setTabs] = useState<Tab[]>([]);
+  const latestTabs = useRef(tabs);
+  latestTabs.current = tabs;
   const tabsId = useId();
   const [pinned, setPinned] = useState<string[]>([]);
   // Unsaved changes of every tab (#88): each screen registers its own; closing, leaving and locking ask here.
@@ -185,36 +187,20 @@ export default function WorkWindow({ workId, help, initialDeployCode, onOpenWork
     return () => window.removeEventListener('atelierx:open-image-generate', openGenerate);
   }, [open]);
 
-  const confirmClose = useCallback((keys: string[]) => {
-    const dirty = tabs.filter((tab) => keys.includes(tabKey(tab)) && unsaved.dirty(tabKey(tab)));
-    return !dirty.length || confirm(t('tabs.close_unsaved', { names: dirty.map(tabTitle).join(', ') }));
-  }, [unsaved, tabs]);
-
-  const close = useCallback(
-    (key: string) => {
-      if (!confirmClose([key])) return;
-      const closing = new Set([key]);
-      const keys = tabs.map(tabKey);
-      setTabs(tabs.filter((tab) => tabKey(tab) !== key));
-      setPinned((pins) => pins.filter((p) => p !== key));
-      setStatus((all) => Object.fromEntries(Object.entries(all).filter(([statusKey]) => statusKey !== key)));
-      unsaved.forget(key);
-      if (active === key) setActive(nextActiveKey(keys, closing, active));
-    },
-    [active, confirmClose, tabs, unsaved],
-  );
-
   const closeMany = useCallback((keys: string[]) => {
     const closing = new Set(keys);
     if (!closing.size) return;
-    if (!confirmClose([...closing])) return;
-    const remaining = tabs.filter((tab) => !closing.has(tabKey(tab)));
-    setTabs(remaining);
+    // Review actions can finish after another tab is opened or selected.
+    const currentTabs = latestTabs.current;
+    const dirty = currentTabs.filter(tab => closing.has(tabKey(tab)) && unsaved.dirty(tabKey(tab)));
+    if (dirty.length && !confirm(t('tabs.close_unsaved', { names: dirty.map(tabTitle).join(', ') }))) return;
+    setTabs(list => list.filter(tab => !closing.has(tabKey(tab))));
     setPinned((pins) => pins.filter((key) => !closing.has(key)));
     setStatus((all) => Object.fromEntries(Object.entries(all).filter(([key]) => !closing.has(key))));
     closing.forEach((key) => unsaved.forget(key));
-    if (active && closing.has(active)) setActive(nextActiveKey(tabs.map(tabKey), closing, active));
-  }, [active, confirmClose, tabs, unsaved]);
+    setActive(current => nextActiveKey(currentTabs.map(tabKey), closing, current));
+  }, [unsaved]);
+  const close = useCallback((key: string) => closeMany([key]), [closeMany]);
 
   const tabMenuItems = (key: string): MenuItem[] => {
     const keys = tabs.map(tabKey);

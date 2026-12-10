@@ -247,3 +247,29 @@ it('keeps the latest scope when an earlier refresh finishes', async () => {
   expect(pathsInGallery()).toEqual(['w0/other-scope.png']);
   expect(requests.at(-1)?.get('snapshot')).toBe('other');
 });
+
+it('clears a private scene folder when the gallery tree switches to another work', async () => {
+  qc.setQueryData(['scene-folders', 'w0'], [{ id: 'folder-a', name: 'Cafe', scope: 'work' }]);
+  qc.setQueryData(['scene-folders', 'w1'], []);
+  await act(async () => root.render(<QueryClientProvider client={qc}>{gallery('w0')}</QueryClientProvider>));
+  await click([...host.querySelectorAll<HTMLButtonElement>('.gallery-tree button')].find(
+    button => button.textContent === t('gallery.load_full_library'),
+  )!);
+  await settle();
+  await click(host.querySelector<HTMLButtonElement>('button[title="w0"]')!);
+  const folder = host.querySelector<HTMLSelectElement>('select[aria-label="' + t('scene.folders') + '"]')!;
+  await act(async () => {
+    folder.value = 'folder-a';
+    folder.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(vi.mocked(get).mock.calls.some(([url]) => url.includes('scene_folder=folder-a'))).toBe(true);
+  await click([...host.querySelectorAll<HTMLButtonElement>('.gallery-toolbar button')]
+    .find(button => button.textContent === t('gallery.export'))!);
+  expect(JSON.parse(host.querySelector('[data-testid="export-scope"]')!.textContent!)).toMatchObject({ work: 'w0', scene_folder: 'folder-a' });
+  await click(host.querySelector<HTMLButtonElement>('button[title="w1"]')!);
+  await settle();
+  const requests = vi.mocked(get).mock.calls.map(([url]) => new URL(url, 'http://localhost'))
+    .filter(url => url.pathname === '/api/image/gallery' && url.searchParams.get('work') === 'w1');
+  expect(requests.length).toBeGreaterThan(0);
+  expect(requests.every(url => !url.searchParams.has('scene_folder'))).toBe(true);
+});

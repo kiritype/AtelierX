@@ -2,13 +2,15 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Fragment, useState } from 'react';
 import { ApiError, get, put } from '../../api';
 import { t, tm } from '../../i18n';
+import { createSceneFolderResolver, useSceneFolders } from '../../lib/scenes';
 import { useToast } from '../Toasts';
 import { sendToGenerate, type Target } from './ImageGenerate';
+import { SceneFolderSelect } from './SceneFolders';
 
 // Character image completeness board (#45): outfits × expressions per character, what each combination still needs.
 type Cell = { state: 'missing' | 'generated' | 'adopted' | 'excluded'; images: number; queued: number };
 type Character = { id: string; name: string; outfits: { id: string; name: string }[]; cells: Record<string, Cell>; required: number; adopted: number };
-type Board = { expressions: { id: string; name: string; rating: string }[]; characters: Character[]; required: number; adopted: number };
+type Board = { expressions: { id: string; name: string; rating: string; folder?: string }[]; characters: Character[]; required: number; adopted: number };
 
 const MARK: Record<Cell['state'], string> = { adopted: '✓', generated: '', missing: '', excluded: '–' };
 
@@ -24,6 +26,8 @@ export default function ImageBoard({
   const qc = useQueryClient();
   const toast = useToast();
   const board = useQuery<Board>({ queryKey: ['image-board', workId], queryFn: () => get(`/api/works/${workId}/image/board`), refetchInterval: 5000 });
+  const folders = useSceneFolders(workId);
+  const [sceneFolder, setSceneFolder] = useState('');
   const [editing, setEditing] = useState<string | null>(null);
 
   async function exclude(characterId: string, combos: string[], excluded: boolean) {
@@ -34,9 +38,21 @@ export default function ImageBoard({
     }
   }
 
+  if (!board.data) return <div className="pad faint">…</div>;
+  const { expressions: allExpressions, characters } = board.data;
+  const folderList = folders.data ?? [];
+  const activeFolder = sceneFolder && (sceneFolder === 'unfiled' || folderList.some((folder) => folder.id === sceneFolder)) ? sceneFolder : '';
+  const folderOf = createSceneFolderResolver(folderList);
+  const expressions = allExpressions.filter((scene) => !activeFolder || folderOf(scene) === activeFolder);
+  const expressionIds = new Set(expressions.map((e) => e.id));
+  const percent = (a: number, r: number) => (r ? Math.round((a / r) * 100) : 100);
+
+  const visibleEntries = (character: Character) =>
+    Object.entries(character.cells).filter(([combo]) => expressionIds.has(combo.split('/')[1]));
+
   // Hand the chosen combinations to the generate screen, where the model and preset are picked and the count is shown.
   function generate(character: Character, withUnadopted: boolean) {
-    const targets: Target[] = Object.entries(character.cells)
+    const targets: Target[] = visibleEntries(character)
       .filter(([, cell]) => !cell.queued && (cell.state === 'missing' || (withUnadopted && cell.state === 'generated')))
       .map(([combo]) => {
         const [outfit_id, expression_id] = combo.split('/');
@@ -47,17 +63,25 @@ export default function ImageBoard({
     openGenerate();
   }
 
-  if (!board.data) return <div className="pad faint">…</div>;
-  const { expressions, characters } = board.data;
-  const percent = (a: number, r: number) => (r ? Math.round((a / r) * 100) : 100);
+  const totalRequired = activeFolder
+    ? characters.reduce((sum, character) => sum + visibleEntries(character).filter(([, cell]) => cell.state !== 'excluded').length, 0)
+    : board.data.required;
+  const totalAdopted = activeFolder
+    ? characters.reduce((sum, character) => sum + visibleEntries(character).filter(([, cell]) => cell.state === 'adopted').length, 0)
+    : board.data.adopted;
 
   return (
     <div className="pad col image-board">
       <div className="row wrap">
         <h3 className="grow" style={{ margin: 0 }}>{t('board.title')}</h3>
-        <span className="nowrap">{t('board.progress', { adopted: board.data.adopted, required: board.data.required, percent: percent(board.data.adopted, board.data.required) })}</span>
+        <span className="nowrap">{t('board.progress', { adopted: totalAdopted, required: totalRequired, percent: percent(totalAdopted, totalRequired) })}</span>
       </div>
       <p className="faint small">{t('board.about')}</p>
+      {folderList.length > 0 && (
+        <div className="row wrap">
+          <SceneFolderSelect folders={folderList} items={allExpressions} value={activeFolder} onChange={setSceneFolder} />
+        </div>
+      )}
       <div className="row wrap small board-legend">
         <span className="board-cell state-adopted">✓</span> {t('board.state.adopted')}
         <span className="board-cell state-generated">2</span> {t('board.state.generated')}
@@ -67,8 +91,11 @@ export default function ImageBoard({
       </div>
       {characters.length === 0 && <div className="empty">{t('board.no_characters')}</div>}
       {characters.map((character) => {
-        const missing = Object.values(character.cells).filter((c) => c.state === 'missing' && !c.queued).length;
-        const unadopted = Object.values(character.cells).filter((c) => c.state === 'generated' && !c.queued).length;
+        const cells = visibleEntries(character).map(([, cell]) => cell);
+        const missing = cells.filter((c) => c.state === 'missing' && !c.queued).length;
+        const unadopted = cells.filter((c) => c.state === 'generated' && !c.queued).length;
+        const required = activeFolder ? cells.filter((c) => c.state !== 'excluded').length : character.required;
+        const adopted = activeFolder ? cells.filter((c) => c.state === 'adopted').length : character.adopted;
         const edit = editing === character.id;
         const combos = (pick: (outfit: string, expression: string) => boolean) =>
           character.outfits.flatMap((o) => expressions.filter((e) => pick(o.id, e.id)).map((e) => `${o.id}/${e.id}`));
@@ -79,7 +106,7 @@ export default function ImageBoard({
             <div className="row wrap">
               <strong className="nowrap">{character.name}</strong>
               <span className="faint mono">{character.id}</span>
-              <span className="grow faint nowrap">{t('board.progress', { adopted: character.adopted, required: character.required, percent: percent(character.adopted, character.required) })}</span>
+              <span className="grow faint nowrap">{t('board.progress', { adopted, required, percent: percent(adopted, required) })}</span>
             </div>
             <div className="row wrap">
               <button disabled={!missing} onClick={() => generate(character, false)}>{t('board.generate_missing', { n: missing })}</button>

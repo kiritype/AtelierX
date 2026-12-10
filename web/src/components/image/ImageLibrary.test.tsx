@@ -224,6 +224,23 @@ it('selects a requested expression without discarding an unsaved edit automatica
   expect(confirm).toHaveBeenCalledTimes(2);
 });
 
+it('lists both missing folder references and unassigned scenes under the unfiled count', async () => {
+  await act(async () => {
+    qc.setQueryData(['scene-folders', 'work'], [{ id: 'known', name: 'Known', scope: 'work' }]);
+    qc.setQueryData(key, {
+      one: initial,
+      orphan: { ...initial, id: 'orphan', folder: 'deleted-folder' },
+      filed: { ...initial, id: 'filed', folder: 'known' },
+    });
+  });
+  await advance();
+  const unfiled = [...host.querySelectorAll<HTMLButtonElement>('.scene-tree-panel .scene-folder-row')]
+    .find((row) => row.textContent?.startsWith(t('scene.unfiled')))!;
+  expect(unfiled.textContent).toContain('2');
+  await act(async () => unfiled.click());
+  expect(rowIds()).toEqual(['one', 'orphan']);
+});
+
 it('finds scenes by background tag and moves checked scenes between populated folders', async () => {
   const folders = [
     { id: 'first', name: 'My collection 1', scope: 'work', revision: 'first-revision' },
@@ -364,4 +381,20 @@ it('matches old scene group names in search and leaves the common prompt group e
   await act(async () => libraryRows()[0].click());
   expect(host.querySelector('.lib-group-title')?.textContent).toBe('Lighting');
   expect(host.querySelector<HTMLInputElement>('.image-lib-edit input[list]')?.value).toBe('Lighting');
+});
+
+it('omits rating input in the scene editor and saves new scenes without a rating field', async () => {
+  await act(async () => {
+    qc.setQueryData(['image-lib-rules'], { slots: [], ratings: [{ id: 'general', name: 'SFW' }, { id: 'explicit', name: 'NSFW' }], targets: [] });
+    qc.setQueryData(['scene-folders', 'work'], [{ id: 'f1', name: 'Indoor', scope: 'work', revision: 'r1' }]);
+  });
+  await advance();
+  await click(t('scene.new'));
+  expect(host.querySelector('.image-lib-edit')?.textContent).not.toContain(t('lib.rating'));
+  await edit('Quiet cafe');
+  vi.mocked(put).mockResolvedValueOnce({ one: initial });
+  await click(t('common.save'));
+  const sent = vi.mocked(put).mock.lastCall?.[1] as { item: Record<string, unknown> };
+  expect(sent.item.name).toBe('Quiet cafe');
+  expect(sent.item.rating).toBeUndefined();
 });

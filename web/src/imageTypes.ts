@@ -186,6 +186,7 @@ export type DeployRow = {
   expression_name: string;
   expression_code: string;
   rating: string;
+  scene_folder?: string;
   auto_path: string | null;
   path: string | null;
   edited: boolean;

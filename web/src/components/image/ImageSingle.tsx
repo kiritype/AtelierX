@@ -82,6 +82,8 @@ export default function ImageSingle({ workId, openView, openSettings, active: sc
   const saveInFlight = useRef(false);
   const [mossInvalid, setMossInvalid] = useState(false);
   const [pending, setPending] = useState(false);
+  const [countInput, setCountInput] = useState('1');
+  const [batchIds, setBatchIds] = useState<string[]>([]);
   const [runId, setRunId] = useState('');
   const [error, setError] = useState('');
   const [handoffPending, setHandoffPending] = useState(false);
@@ -109,6 +111,12 @@ export default function ImageSingle({ workId, openView, openSettings, active: sc
   const commons = useQuery<Record<string, Common>>({ queryKey: ['image-lib', 'common', workId], queryFn: () => get(`/api/image/library/common${workId ? `?work=${workId}` : ''}`) });
   const runs = useQuery<SingleRuns>({ queryKey: ['image-single-runs', workId], queryFn: () => get(`${endpoint}/runs`), refetchInterval: 1500 });
   const history = (runs.data?.runs ?? []).slice(0, 100);
+  const parsedCount = countInput.trim() === '' ? NaN : Number(countInput);
+  const countValid = Number.isInteger(parsedCount) && parsedCount >= 1 && parsedCount <= 50;
+  const count = countValid ? parsedCount : 1;
+  const batchRuns = batchIds.map(bid => history.find(r => r.id === bid)).filter((r): r is SingleRun => !!r);
+  const activeBatchRuns = batchRuns.filter(active);
+  const doneBatchCount = batchRuns.filter(r => r.status === 'done').length;
   const pageCount = Math.max(1, Math.ceil(history.length / HISTORY_PAGE_SIZE));
   const page = Math.min(historyPage, pageCount - 1);
   const visibleHistory = history.slice(page * HISTORY_PAGE_SIZE, (page + 1) * HISTORY_PAGE_SIZE);
@@ -163,6 +171,7 @@ export default function ImageSingle({ workId, openView, openSettings, active: sc
     });
   }
   const settings = draft.settings[draft.service];
+  const fixedSeed = typeof settings.seed === 'number' && Number.isFinite(settings.seed) && settings.seed >= 0;
   const isMoss = draft.service === 'comfyui' && settings.family === 'moss';
   const mossDoc: MossDocument = { ...(draft.moss_layout ?? freshMoss()), width: Number(settings.width ?? 1024), height: Number(settings.height ?? 1024) };
   const mossActive = isMoss && mossDoc.mode === 'layout';
@@ -224,23 +233,25 @@ export default function ImageSingle({ workId, openView, openSettings, active: sc
   }, [presets.data, commons.data, workId, screenActive, draftLoaded]);
   const fail = (err: unknown) => setError(err instanceof ApiError ? tm(err.msg) : String(err));
   const refresh = () => qc.invalidateQueries({ queryKey: ['image-single-runs', workId] });
-  async function enqueue(value = draft, repeatOk = false) {
+  async function enqueue(value = draft, repeatOk = false, requestedCount = count) {
     const moss = value.service === 'comfyui' && value.settings.comfyui.family === 'moss';
     const doc = { ...(value.moss_layout ?? freshMoss()), width: Number(value.settings.comfyui.width ?? 1024), height: Number(value.settings.comfyui.height ?? 1024) };
-    if (busy || (moss && doc.mode === 'layout' ? mossErrors(doc).length > 0 : !combineSources(promptSources(value.positive, value.negative, value.sources), 'positive'))) return;
+    if (busy || !Number.isInteger(requestedCount) || requestedCount < 1 || requestedCount > 50 || (moss && doc.mode === 'layout' ? mossErrors(doc).length > 0 : !combineSources(promptSources(value.positive, value.negative, value.sources), 'positive'))) return;
     setPending(true); setError('');
     try {
       const request = {
         positive: value.positive, negative: value.negative, service: value.service,
         ...(moss ? { moss_layout: doc } : {}),
+        ...(requestedCount > 1 ? { count: requestedCount } : {}),
         preset_id: value.preset || undefined, prompt_sources: promptSources(value.positive, value.negative, value.sources), settings: value.settings[value.service], repeat_ok: repeatOk,
       };
-      let response: { job_id: string };
+      let response: { job_id: string; job_ids?: string[]; count?: number };
       try { response = await post(endpoint, request); }
       catch (err) {
         if (!(err instanceof ApiError && err.msg.key === 'server.image.services.repeat' && confirm(tm(err.msg)))) throw err;
         response = await post(endpoint, { ...request, repeat_ok: true });
       }
+      setBatchIds((response.job_ids?.length ?? 1) > 1 ? response.job_ids! : []);
       setRunId(response.job_id);
       setHistoryPage(0);
       setPreviewOpen(false);
@@ -253,11 +264,19 @@ export default function ImageSingle({ workId, openView, openSettings, active: sc
     try { await post(`/api/image/jobs/${run.id}/cancel`); await refresh(); }
     catch (err) { fail(err); }
   }
+  async function cancelBatch() {
+    if (!activeBatchRuns.length) return;
+    try {
+      await Promise.all(activeBatchRuns.map(item => post(`/api/image/jobs/${item.id}/cancel`)));
+      await refresh();
+    } catch (err) { fail(err); }
+  }
   async function retry() {
     if (!run || busy) return;
     setPending(true); setError('');
     try {
       const response = await post<{ job_id: string }>(`/api/image/jobs/${run.id}/retry`);
+      setBatchIds(current => current.includes(run.id) ? current.map(item => item === run.id ? response.job_id : item) : []);
       setRunId(response.job_id);
       setHistoryPage(0);
       setPreviewOpen(false);
@@ -280,7 +299,7 @@ export default function ImageSingle({ workId, openView, openSettings, active: sc
       ...draft, ...restorePromptSources(run), service: run.service, preset: '', legacyPreset: false, moss_layout: run.actual.moss_layout ?? run.request?.moss_layout,
       settings: { ...draft.settings, [run.service]: resultSettings(run, newSeed) },
     };
-    await enqueue(value, true);
+    await enqueue(value, true, 1);
   }
   async function handoffTools() {
     if (!run?.path || handoffPending) return;
@@ -389,6 +408,24 @@ export default function ImageSingle({ workId, openView, openSettings, active: sc
       </div>
       <div className="single-result">
         <div className="single-result-head"><h3>{t('single.result')}</h3><span role="status" aria-live="polite">{t(`single.state.${pending && !run ? 'queued' : run?.status ?? 'idle'}`)}</span></div>
+        {batchIds.length > 1 && <section className="single-batch-strip" aria-label={t('single.batch_progress', { done: doneBatchCount, total: batchIds.length })}>
+          <div className="single-batch-head">
+            <span className="small" role="status">{t('single.batch_progress', { done: doneBatchCount, total: batchIds.length })}</span>
+            {activeBatchRuns.length > 0 && <button type="button" className="small" onClick={() => void cancelBatch()}>{t('single.cancel_all', { n: activeBatchRuns.length })}</button>}
+          </div>
+          <div className="single-batch-pills">
+            {batchIds.map((bid, index) => {
+              const entry = history.find(r => r.id === bid);
+              const selected = run?.id === bid;
+              return <button key={bid} type="button" className={`single-batch-pill${selected ? ' is-selected' : ''}`} aria-pressed={selected}
+                onClick={() => { setRunId(bid); setError(''); setPreviewOpen(false); }}>
+                {entry?.image_url && <img src={entry.image_url} alt="" />}
+                <span>#{index + 1}</span>
+                {entry && <span className="faint small">{t(`single.state.${entry.status}`)}</span>}
+              </button>;
+            })}
+          </div>
+        </section>}
         {screenActive && run?.status === 'queued' && <QueuedImageNotice />}
         {error && !previewOpen && <div className="single-review" role="alert">{error}</div>}
         {run?.error && <div className="single-review" role="alert">{msgText(run.error)}</div>}
@@ -418,10 +455,20 @@ export default function ImageSingle({ workId, openView, openSettings, active: sc
     </div>
     </div>
     <footer className="image-gen-bar row" aria-label={t('gen.execution')}>
-      <div className="generation-summary grow"><strong>{t('gen.images', { n: 1 })}</strong>
-        <GenerationResolution service={draft.service} value={settings} />{isMoss && <span>{t("moss.active_input", { mode: t("moss.mode." + mossDoc.mode) })}</span>}</div>
-      <button type="button" className="primary" disabled={busy || !ready || !positive || (mossActive && (mossInvalid || mossErrors(mossDoc).length > 0))} onClick={() => enqueue()}>{t('single.run')}</button>
-      {busy && run && active(run) && <button type="button" onClick={cancel}>{t('common.cancel')}</button>}
+      <div className="generation-summary grow">
+        <label className="single-count">
+          <span>{t('single.count')}</span>
+          <input type="number" min={1} max={50} step={1} value={countInput} disabled={busy}
+            aria-label={t('single.count')} onChange={e => setCountInput(e.target.value)} />
+        </label>
+        <strong>{t('gen.images', { n: count })}</strong>
+        <GenerationResolution service={draft.service} value={settings} />{isMoss && <span>{t("moss.active_input", { mode: t("moss.mode." + mossDoc.mode) })}</span>}
+        {!countValid && <span className="warn-text small" role="alert">{t('single.count_range')}</span>}
+        {countValid && count > 1 && fixedSeed && <span className="warn-text small" role="status">{t('single.fixed_seed_warning')}</span>}
+      </div>
+      <button type="button" className="primary" disabled={!countValid || busy || !ready || !positive || (mossActive && (mossInvalid || mossErrors(mossDoc).length > 0))} onClick={() => enqueue()}>{count === 1 ? t('single.run') : t('single.run_count', { n: count })}</button>
+      {busy && activeBatchRuns.length > 1 ? <button type="button" onClick={() => void cancelBatch()}>{t('single.cancel_all', { n: activeBatchRuns.length })}</button>
+        : busy && run && active(run) && <button type="button" onClick={cancel}>{t('common.cancel')}</button>}
     </footer>
     {previewOpen && run?.image_url && <GalleryDetailFrame imageUrl={run.image_url} label={`${t('single.result')} · ${filenameOf(run)}`} close={() => setPreviewOpen(false)}>
       <div className="row"><strong className="grow single-modal-name" title={filenameOf(run)}>{filenameOf(run)}</strong>

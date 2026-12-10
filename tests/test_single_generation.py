@@ -537,3 +537,126 @@ def test_single_composition_source_survives_saved_history(unlocked, monkeypatch)
     assert run['actual']['prompt_sources'][1] == source
     assert run['actual']['positive'].split(', ') == ['by a window', 'portrait', 'from side', 'from above']
     assert run['actual']['negative'] == 'blurry'
+
+
+def test_single_enqueue_multiple_count_work_and_standalone_limits_and_seeds(unlocked, monkeypatch):
+    client = unlocked
+    wid, runtime = _setup(client)
+
+    # Out-of-range and non-integer counts are rejected without queueing.
+    for bad in (0, -1, 51, True, '3', 1.5):
+        resp = client.post(f'/api/works/{wid}/image/single', json={'positive': 'lake', 'count': bad})
+        assert resp.status_code == 400, bad
+        assert resp.json()['error']['key'] == 'server.queue.the_count_must_be_a_whole'
+    assert runtime.jobs == []
+
+    # Work-scoped request with count=3 and random seed queues 3 distinct seeds.
+    res = client.post(
+        f'/api/works/{wid}/image/single',
+        json={'positive': 'sunlit room', 'settings': {'seed': -1}, 'count': 3},
+    )
+    assert res.status_code == 200, res.text
+    payload = res.json()
+    assert payload['count'] == 3
+    assert len(payload['job_ids']) == 3
+    assert payload['job_id'] == payload['job_ids'][0]
+    jobs = [runtime.queue.get(jid) for jid in payload['job_ids']]
+    assert len({j['seed'] for j in jobs}) == 3
+    assert all(j['work_id'] == wid for j in jobs)
+
+    # Standalone request with count=2 and fixed seed preserves the fixed seed on each job.
+    standalone = client.post(
+        '/api/image/single',
+        json={'positive': 'night forest', 'settings': {'seed': 1234}, 'count': 2},
+    )
+    assert standalone.status_code == 200, standalone.text
+    sdata = standalone.json()
+    assert sdata['count'] == 2 and len(sdata['job_ids']) == 2
+    sjobs = [runtime.queue.get(jid) for jid in sdata['job_ids']]
+    assert [j['seed'] for j in sjobs] == [1234, 1234]
+    assert all(j['work_id'] is None for j in sjobs)
+
+    # Queue room limit refuses the whole request before creating jobs.
+    def deny_room(n):
+        raise ValueError(f'no room for {n}')
+
+    monkeypatch.setattr(runtime.queue, 'check_room', deny_room)
+    before = len(runtime.jobs)
+    assert client.post('/api/image/single', json={'positive': 'overflow', 'count': 4}).status_code == 400
+    assert len(runtime.jobs) == before
+
+
+def test_single_enqueue_internet_service_limit_and_repeat_with_count(unlocked, monkeypatch):
+    client = unlocked
+    wid, runtime = _setup(client)
+    monkeypatch.setattr(runtime.service_config, 'limit', lambda: 2)
+    monkeypatch.setattr(
+        runtime.services['novelai'], 'validate_settings', lambda s: {**s, 'seed': s.get('seed', -1)}
+    )
+
+    over = client.post(
+        f'/api/works/{wid}/image/single',
+        json={'positive': 'harbor', 'service': 'novelai', 'count': 3},
+    )
+    assert over.status_code == 400
+    assert over.json()['error']['key'] == 'server.image.services.over_limit'
+
+    ok = client.post(
+        f'/api/works/{wid}/image/single',
+        json={'positive': 'harbor', 'service': 'novelai', 'count': 2},
+    )
+    assert ok.status_code == 200 and ok.json()['count'] == 2
+
+    dup = client.post(
+        f'/api/works/{wid}/image/single',
+        json={'positive': 'harbor', 'service': 'novelai', 'count': 2},
+    )
+    assert dup.status_code == 409
+    assert dup.json()['error']['key'] == 'server.image.services.repeat'
+
+    again = client.post(
+        f'/api/works/{wid}/image/single',
+        json={'positive': 'harbor', 'service': 'novelai', 'count': 2, 'repeat_ok': True},
+    )
+    assert again.status_code == 200 and again.json()['count'] == 2
+
+
+def test_single_batch_inherits_fixed_preset_seed_unless_overridden(unlocked, monkeypatch):
+    client = unlocked
+    _, runtime = _setup(client, standalone=True)
+    library.save_preset(
+        runtime.paths, 'fixed-seed', {'name': 'Fixed seed', 'service': 'novelai', 'settings': {'seed': 123}}
+    )
+    request = {'positive': 'harbor', 'service': 'novelai', 'preset_id': 'fixed-seed', 'count': 3}
+    seeds = iter(range(1000, 1010))
+    monkeypatch.setattr('atelierx.image.generation.secrets.randbits', lambda bits: next(seeds))
+
+    def batch_seeds(body):
+        res = client.post('/api/image/single', json=body)
+        assert res.status_code == 200, res.text
+        jobs = [runtime.queue.get(ident) for ident in res.json()['job_ids']]
+        assert all(job['snapshot']['settings']['seed'] == job['seed'] for job in jobs)
+        return [job['seed'] for job in jobs]
+
+    assert batch_seeds(request) == [123, 123, 123]
+    assert batch_seeds({**request, 'settings': {'seed': -1}, 'repeat_ok': True}) == [1000, 1001, 1002]
+
+
+def test_single_batch_retry_after_queue_save_failure_is_not_a_duplicate(unlocked, monkeypatch):
+    client = unlocked
+    _, runtime = _setup(client, standalone=True)
+    request = {'positive': 'harbor', 'service': 'novelai', 'count': 2}
+
+    def fail_save():
+        raise PermissionError('test queue write failed')
+
+    with monkeypatch.context() as context:
+        context.setattr(runtime.queue, 'persist', fail_save)
+        with pytest.raises(PermissionError):
+            runtime.enqueue_single(None, request)
+    assert runtime.queue.queued_count() == 0
+    saved = client.post('/api/image/single', json=request)
+    assert saved.status_code == 200, saved.text
+    assert len(saved.json()['job_ids']) == runtime.queue.queued_count() == 2
+    assert client.post('/api/image/single', json=request).status_code == 409
+    assert runtime.queue.queued_count() == 2

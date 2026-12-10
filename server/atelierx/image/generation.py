@@ -33,6 +33,10 @@ log = logging.getLogger(__name__)
 DEFAULT_SERVICE = 'comfyui'
 
 
+def _random_single_seed(service_id):
+    return secrets.randbelow(2**31) if service_id == 'pixai' else secrets.randbits(32)
+
+
 class GenerationMixin:
     """Generation over ``ImageRuntime`` (expects paths, works, queue, services, lock, gpu, stop)."""
 
@@ -211,7 +215,9 @@ class GenerationMixin:
                     )
                 )
             settings = service.validate_settings(raw_settings)
-            self._check_repeat(service, body, settings)
+            with self.queue.lock:
+                signature = self._check_repeat(service, body, settings)
+                self._recent_requests[signature] = time.monotonic()
         composer = Composer(self.paths, work)
         if len(targets) > 1:
             # Per-target edits would land on the wrong images when several are queued at once.
@@ -394,13 +400,60 @@ class GenerationMixin:
         return {'job_id': job['id']}
 
     def enqueue_single(self, work, body, *, reference_entry=None):
-        """Queue one free-prompt image, optionally scoped to an existing work."""
-        self.queue.check_room(1)
-        job = self._single_job(work, body, reference_entry=reference_entry)
-        self.queue.add([job], rollback_on_save_error=True)
-        return {'job_id': job['id']}
+        """Queue one or more free-prompt images, optionally scoped to an existing work."""
+        count = body.get('count', 1) if isinstance(body, dict) else 1
+        if isinstance(count, bool) or not isinstance(count, int) or not 1 <= count <= 50:
+            raise ValueError(
+                Msg(
+                    'server.queue.the_count_must_be_a_whole',
+                    'The count must be a whole number from 1 to 50.',
+                )
+            )
+        if reference_entry is not None and count != 1:
+            raise ValueError(
+                Msg(
+                    'server.queue.the_count_must_be_a_whole',
+                    'The count must be a whole number from 1 to 50.',
+                )
+            )
+        self.queue.check_room(count)
+        first = self._single_job(work, body, reference_entry=reference_entry, count=count)
+        jobs = [first]
+        if count > 1:
+            for _ in range(count - 1):
+                clone = copy.deepcopy(first)
+                clone['id'] = uuid.uuid4().hex
+                clone['created_at'] = now()
+                clone['snapshot']['run_created_at'] = clone['created_at']
+                jobs.append(clone)
+            if first['seed'] == -1:
+                for job in jobs:
+                    seed = _random_single_seed(first['service'])
+                    job['seed'] = seed
+                    job['snapshot']['settings']['seed'] = seed
 
-    def _single_job(self, work, body, *, reference_entry, prompts_are_composed=False):
+        if first.get('service', DEFAULT_SERVICE) == DEFAULT_SERVICE:
+            self.queue.add(jobs, rollback_on_save_error=True)
+        else:
+            snapshot = first['snapshot']
+            repeat_request = {
+                **body,
+                'count': count,
+                'positive': snapshot['positive'],
+                'negative': snapshot['negative'],
+            }
+            # An identical request can proceed if admission or persistence fails.
+            with self.queue.lock:
+                signature = self._check_repeat(
+                    self.services[first['service']], repeat_request, snapshot['settings']
+                )
+                self.queue.add(jobs, rollback_on_save_error=True)
+                self._recent_requests[signature] = time.monotonic()
+        if count == 1:
+            return {'job_id': jobs[0]['id']}
+        return {'job_id': jobs[0]['id'], 'job_ids': [job['id'] for job in jobs], 'count': len(jobs)}
+
+    def _single_job(self, work, body, *, reference_entry, prompts_are_composed=False, count=1):
         if not isinstance(body, dict):
             raise ValueError(Msg('server.single.request', 'Choose an image service and enter a prompt.'))
         positive, negative = body.get('positive'), body.get('negative', '')
@@ -564,16 +617,23 @@ class GenerationMixin:
             raise ValueError(
                 Msg('server.single.prompt_length', 'Prompts must be text of at most 30,000 characters.')
             )
-        seed = (
-            (secrets.randbelow(2**31) if service.id == 'pixai' else secrets.randbits(32))
-            if settings.get('seed', -1) == -1
-            else settings['seed']
-        )
+        seed = settings.get('seed', -1)
+        # Keep the effective seed on multi-image templates until each job is prepared.
+        if count == 1 and seed == -1:
+            seed = _random_single_seed(service.id)
         actual = {**settings, 'seed': seed}
         if service.id != DEFAULT_SERVICE:
-            self._check_repeat(
-                service, {**body, 'positive': final_positive, 'negative': final_negative}, settings
-            )
+            limit = self.service_config.limit()
+            if limit and count > limit:
+                raise ValueError(
+                    Msg(
+                        'server.image.services.over_limit',
+                        '{n} images is over the limit of {limit} per run for internet image services. '
+                        'Queue fewer, or raise the limit in Settings → Image.',
+                        n=count,
+                        limit=limit,
+                    )
+                )
         job_id = uuid.uuid4().hex
         created = now()
         request = {
@@ -751,7 +811,7 @@ class GenerationMixin:
                 ),
                 409,
             )
-        recent[signature] = moment
+        return signature
 
     # --- queue actions -----------------------------------------------------------------------------------------------
     def cancel(self, job_id):

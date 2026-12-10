@@ -116,10 +116,12 @@ class ImageRuntime(LabMixin, TaggerMixin, PostprocessMixin, GenerationMixin):
                         ),
                     )
 
-    def _adjust_export_plan(self, plan, filters):
+    def _adjust_export_plan(self, plan, filters, matches_scene):
         """Apply each work's completeness board to the deployment export's missing list (#45)."""
         if filters.get('work'):
             ids = {filters['work']}
+        elif matches_scene:
+            ids = {work.id for work in self.works.all()}
         else:
             ids = {m.split('/')[0] for m in plan['missing']} | {s.split('/')[0] for s in plan['manifest']}
         for work_id in sorted(ids):
@@ -127,7 +129,7 @@ class ImageRuntime(LabMixin, TaggerMixin, PostprocessMixin, GenerationMixin):
                 work = self.works.get(work_id)
             except AppError:
                 continue  # images of a work that is gone: its combinations stay as the gallery sees them
-            plan = board.adjust_export_plan(self, work, plan, {**filters, 'work': work_id})
+            plan = board.adjust_export_plan(self, work, plan, {**filters, 'work': work_id}, matches_scene)
         return plan
 
     # --- worker thread (started with the app, stopped on shutdown) ----------------------------------------------------

@@ -240,6 +240,36 @@ def test_edited_paths_clashes_ratings_and_retrying_only_some(unlocked):
     assert list(bucket.objects) == ['chat/003.webp']
 
 
+def test_unrated_scene_can_be_included_in_an_explicit_rating_selection(unlocked):
+    c = unlocked
+    wid, runtime, bucket = _setup(c)
+    _set_outfit_code(c, wid, 'uniform')
+    new_scene = '77644265-fa38-4efe-b3d3-1e91ce37cda1'
+    saved = c.put(
+        f'/api/image/library/expressions/{new_scene}',
+        json={'work': wid, 'scope': 'work', 'item': {'name': 'New scene', 'code': '004'}},
+    )
+    assert saved.status_code == 200 and 'rating' not in saved.json()[new_scene]
+    target = {'character_id': 'C001', 'outfit_id': 'o01', 'expression_id': new_scene}
+    queued = c.post(f'/api/works/{wid}/image/jobs', json={'targets': [target]})
+    assert queued.status_code == 200
+    job = runtime.jobs[-1]
+    job['status'] = 'running'
+    runtime.run_job(job)
+    gallery = c.get('/api/image/gallery', params={'work': wid, 'expression': new_scene}).json()
+    source = gallery['results'][0]['path']
+    c.post('/api/image/gallery/review', json={'verdict': 'pass', 'items': [{'path': source}]})
+
+    body = {'work': wid, 'target': 'main'}
+    plan = c.post('/api/image/deploy/plan', json={**body, 'ratings': ['general', '']}).json()
+    assert len(plan['rows']) == 3
+    plan = c.post('/api/image/deploy/plan', json={**body, 'ratings': ['general']}).json()
+    assert len(plan['rows']) == 2 and all(row['source'] != source for row in plan['rows'])
+    upload = c.post('/api/image/deploy/upload', json={**body, 'ratings': ['']})
+    assert _wait(c, upload.json()['id'])['done'] == 1
+    assert list(bucket.objects) == [f'{wid}/C001/uniform/004.webp']
+
+
 def test_the_gallery_range_holds_for_plan_and_upload(unlocked):
     """The character or outfit chosen in the gallery limits what is planned and sent (#163)."""
     c = unlocked
@@ -338,3 +368,38 @@ def test_scene_migration_and_folder_move_preserve_prompt_and_deploy_path(unlocke
     assert [
         row['path'] for row in c.post('/api/image/deploy/plan', json=deploy).json()['rows']
     ] == original_paths
+
+
+def test_deploy_plan_filters_by_scene_folders_and_includes_unrated_scenes(unlocked):
+    c = unlocked
+    wid, _, _ = _setup(c)
+    _set_outfit_code(c, wid, 'uniform')
+    deploy = {'work': wid, 'target': 'main'}
+    smile_id = image_id(c, 'expressions', 'smile', wid)
+    laugh_id = image_id(c, 'expressions', 'laugh', wid)
+
+    folder = c.put('/api/image/scene-folders', json={'work': wid, 'scope': 'work', 'name': 'Daily'}).json()
+    fid = folder['id']
+    lib = c.get('/api/image/library/expressions', params={'work': wid}).json()
+    smile_item = {k: v for k, v in lib[smile_id].items() if k != 'rating'}
+    saved = c.put(
+        f'/api/image/library/expressions/{smile_id}',
+        json={
+            'work': wid,
+            'scope': 'work',
+            'revision': lib[smile_id]['revision'],
+            'item': {**smile_item, 'folder': fid},
+        },
+    )
+    assert saved.status_code == 200 and 'rating' not in saved.json()[smile_id]
+
+    all_rows = c.post('/api/image/deploy/plan', json=deploy).json()['rows']
+    assert {r['expression_id'] for r in all_rows} == {smile_id, laugh_id}
+
+    only_folder = c.post('/api/image/deploy/plan', json={**deploy, 'folders': [fid]}).json()['rows']
+    assert [r['expression_id'] for r in only_folder] == [smile_id]
+
+    only_unfiled = c.post('/api/image/deploy/plan', json={**deploy, 'folders': ['unfiled']}).json()['rows']
+    assert [r['expression_id'] for r in only_unfiled] == [laugh_id]
+
+    assert c.post('/api/image/deploy/plan', json={**deploy, 'folders': []}).json()['rows'] == []
