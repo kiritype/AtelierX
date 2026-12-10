@@ -2008,6 +2008,8 @@
   "package.area.image_review": "Automatic image review settings",
   "package.area.image_tags": "Tags left out of tagging",
   "package.area.vault": "Credentials (API keys, encrypted)",
+  "server.package.recovery_failed": "Import recovery failed ({reason}). Close AtelierX, check the work and output folders against your backup, then restart.",
+  "server.data.recovery_required": "Data recovery is incomplete. Close AtelierX, check the data against your backup, then restart.",
   "server.package.bad": "This file is not an AtelierX package.",
   "server.package.expired": "The uploaded package is gone. Choose the file again.",
   "server.package.no_works": "Choose the works to pack.",

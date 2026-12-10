@@ -9,7 +9,7 @@ from starlette.responses import FileResponse, JSONResponse
 from starlette.routing import Route
 
 from ..core import packages
-from ..core.i18n import wire
+from ..core.i18n import AppError, Msg, wire
 from ..image.uuid_migration import FileCheckpoint, migrate_runtime, migrate_runtime_guarded
 
 
@@ -73,15 +73,30 @@ async def works_import(request):
     s = request.app.state.app
     with s.admission.exclusive(s.busy_work):
         pk = _packages(request)
+        migration_started = False
         try:
             result = await run_in_threadpool(pk.import_works, data.get('token'), data.get('works'))
+            migration_started = True
             await run_in_threadpool(migrate_runtime_guarded, s)
         except BaseException:
             s.admission.seal()
-            await run_in_threadpool(pk.rollback_last_work_import)
-            await run_in_threadpool(migrate_runtime, s.image)
+            try:
+                await run_in_threadpool(pk.rollback_last_work_import)
+                if migration_started:
+                    await run_in_threadpool(migrate_runtime, s.image)
+            except Exception as exc:
+                raise AppError(
+                    Msg(
+                        'server.package.recovery_failed',
+                        'Import recovery failed ({reason}). Close AtelierX, check the work and output '
+                        'folders against your backup, then restart.',
+                        reason=str(exc),
+                    ),
+                    409,
+                ) from exc
             s.admission.unseal()
             raise
+        pk.finish_work_import()
     return _ok(result)
 
 

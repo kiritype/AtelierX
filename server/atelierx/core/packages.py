@@ -25,7 +25,7 @@ from datetime import datetime
 from pathlib import Path, PurePosixPath, PureWindowsPath
 
 from .. import __version__
-from .fsutil import read_json, write_json
+from .fsutil import atomic_write_bytes, read_json, write_json
 from .i18n import AppError, Msg
 from .vault import Vault
 from .works import APP_DIR, Work, check_id, check_name
@@ -102,6 +102,7 @@ class Packages:
     def __init__(self, paths, works, image, vault):
         self.paths, self.works, self.image, self.vault = paths, works, image, vault
         self.folder = Path(paths.state) / 'packages'
+        self._last_work_import = None
 
     # --- temporary files --------------------------------------------------------------------------------------------
     def _temp(self, suffix='.zip'):
@@ -309,9 +310,15 @@ class Packages:
         self._last_work_import = None
         path = self._upload(token)
         chosen = {int(c['index']) for c in choices or [] if isinstance(c, dict) and c.get('import', True)}
-        imported, skipped_loras, created = [], [], []
-        reviews_path = self.paths.output / 'reviews.json'
-        old_reviews = reviews_path.read_bytes() if reviews_path.is_file() else None
+        imported, skipped_loras, folders, created = [], [], [], []
+        with self.image.reviews.lock:
+            review_files = {
+                path: path.read_bytes() if path.is_file() else None
+                for path in (self.image.reviews.path, self.image.reviews.path.with_suffix('.json.bak'))
+            }
+        # Record new paths as extraction progresses. If cleanup fails the request can retry
+        # the same rollback, including a work whose extraction never finished.
+        self._last_work_import = (folders, created, review_files)
         try:
             with zipfile.ZipFile(path) as archive:
                 doc = self._manifest(archive)
@@ -321,18 +328,17 @@ class Packages:
                 for n, entry in enumerate(doc.get('works') or []):
                     if n not in chosen:
                         continue
-                    result = self._import_one(archive, names, n, entry, skipped_loras, created)
+                    result = self._import_one(archive, names, n, entry, skipped_loras, folders, created)
                     imported.append(result)
         except BaseException:
-            self._rollback_imported_works(imported, created, old_reviews)
+            self.rollback_last_work_import()
             raise
-        self._last_work_import = (imported, created, old_reviews)
         path.unlink(missing_ok=True)
         if imported:
             self.image.gallery.scan(force=True)
         return {'imported': imported, 'skipped_loras': skipped_loras}
 
-    def _import_one(self, archive, names, n, entry, skipped_loras, created):
+    def _import_one(self, archive, names, n, entry, skipped_loras, folders, created):
         prefix = f'works/{n}/'
         old_id = str(entry.get('id') or '')
         taken = {w.doc().get('id', '').lower() for w in self.works.all()}
@@ -344,69 +350,70 @@ class Packages:
         folder = _contained(self.paths.works, self.paths.works / name)
         output = Path(self.paths.output)
         lora_dir = self._lora_dir()
-        start = len(created)
-        try:
-            for member in names:
-                if not member.startswith(prefix) or member.endswith('/'):
-                    continue
-                parts = _safe_member(member)[2:]
-                if parts[0] == 'work':
-                    _write_member(archive, member, _contained(folder, folder.joinpath(*parts[1:])))
-                elif parts[0] == 'output':
-                    rel = PurePosixPath(*parts[1:])
-                    rel = PurePosixPath(new_id, *rel.parts[1:]) if rel.parts[0] == old_id else rel
-                    target = _contained(output, output.joinpath(*rel.parts))
-                    if target.exists():
-                        continue  # never overwrite an image already here
+        folder.mkdir()
+        folders.append(folder)
+        for member in names:
+            if not member.startswith(prefix) or member.endswith('/'):
+                continue
+            parts = _safe_member(member)[2:]
+            if parts[0] == 'work':
+                _write_member(archive, member, _contained(folder, folder.joinpath(*parts[1:])))
+            elif parts[0] == 'output':
+                rel = PurePosixPath(*parts[1:])
+                rel = PurePosixPath(new_id, *rel.parts[1:]) if rel.parts[0] == old_id else rel
+                target = _contained(output, output.joinpath(*rel.parts))
+                if target.exists():
+                    continue  # never overwrite an image already here
+                created.append(target)
+                if target.suffix == '.json':
+                    record = json.loads(archive.read(member))
+                    target.parent.mkdir(parents=True, exist_ok=True)
+                    write_json(target, _remap(record, old_id, new_id))
+                else:
+                    _write_member(archive, member, target)
+            elif parts[0] == 'lora' and len(parts) == 2:
+                if lora_dir is None or (lora_dir / parts[1]).exists():
+                    skipped_loras.append(parts[1])
+                else:
+                    target = _contained(lora_dir, lora_dir / parts[1])
                     created.append(target)
-                    if target.suffix == '.json':
-                        record = json.loads(archive.read(member))
-                        target.parent.mkdir(parents=True, exist_ok=True)
-                        write_json(target, _remap(record, old_id, new_id))
-                    else:
-                        _write_member(archive, member, target)
-                elif parts[0] == 'lora' and len(parts) == 2:
-                    if lora_dir is None or (lora_dir / parts[1]).exists():
-                        skipped_loras.append(parts[1])
-                    else:
-                        target = _contained(lora_dir, lora_dir / parts[1])
-                        created.append(target)
-                        _write_member(archive, member, target)
-            if not (folder / APP_DIR / 'work.json').is_file():
-                raise _bad_package()
-            work = Work(folder)
-            if new_id != old_id:
-                work.update_doc({'id': new_id})
-                for path in (folder / APP_DIR).rglob('*.json'):
-                    if path.name == 'work.json':
-                        continue
-                    data = read_json(path)
-                    if data is not None:
-                        changed = _remap(data, old_id, new_id)
-                        if changed != data:
-                            write_json(path, changed)
-            self._merge_reviews(archive, prefix, old_id, new_id)
-        except BaseException:
-            shutil.rmtree(folder, ignore_errors=True)  # the folder was made here under a fresh name
-            for target in created[start:]:
-                target.unlink(missing_ok=True)
-            del created[start:]
-            raise
+                    _write_member(archive, member, target)
+        if not (folder / APP_DIR / 'work.json').is_file():
+            raise _bad_package()
+        work = Work(folder)
+        if new_id != old_id:
+            work.update_doc({'id': new_id})
+            for path in (folder / APP_DIR).rglob('*.json'):
+                if path.name == 'work.json':
+                    continue
+                data = read_json(path)
+                if data is not None:
+                    changed = _remap(data, old_id, new_id)
+                    if changed != data:
+                        write_json(path, changed)
+        self._merge_reviews(archive, prefix, old_id, new_id)
         return {'id': new_id, 'name': name, 'renumbered': new_id != old_id}
 
-    def _rollback_imported_works(self, imported, created, old_reviews):
+    def _rollback_imported_works(self, folders, created, review_files):
         for target in reversed(created):
             target.unlink(missing_ok=True)
-        for entry in imported:
-            shutil.rmtree(self.paths.works / entry['name'])
-        reviews_path = self.paths.output / 'reviews.json'
-        if old_reviews is None:
-            reviews_path.unlink(missing_ok=True)
-        else:
-            reviews_path.parent.mkdir(parents=True, exist_ok=True)
-            reviews_path.write_bytes(old_reviews)
-        self.image.reviews.state = read_json(reviews_path, {}) or {'records': {}, 'adopted': {}}
+        for folder in reversed(folders):
+            try:
+                shutil.rmtree(folder)
+            except FileNotFoundError:
+                if folder.exists():
+                    raise
+        with self.image.reviews.lock:
+            for path, data in review_files.items():
+                if data is None:
+                    path.unlink(missing_ok=True)
+                else:
+                    atomic_write_bytes(path, data)
+            self.image.reviews.reload()
         self.image.gallery.scan(force=True)
+
+    def finish_work_import(self):
+        self._last_work_import = None
 
     def rollback_last_work_import(self):
         if self._last_work_import is not None:

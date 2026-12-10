@@ -72,15 +72,18 @@ class ReviewStore:
         self._hash_file = state_file(paths, 'hashes.json')
         self._hashes = self._load_hashes()
         self._hashes_dirty = False
+        self.reload()
+        self.listeners = []  # called after a person's verdict changes (the review rounds)
+        # The completeness board (#45) refines what counts as missing: needed but never made, minus excluded.
+        self.adjust_plan = None
+
+    def reload(self):
         self.state = read_json(self.path) or {}
         self.state.setdefault('schema_version', 1)
         for key in ('records', 'adopted'):
             self.state.setdefault(key, {})
         self.state.setdefault('history', [])
         self._recorded = self._recorded_paths(self.state)
-        self.listeners = []  # called after a person's verdict changes (the review rounds)
-        # The completeness board (#45) refines what counts as missing: needed but never made, minus excluded.
-        self.adjust_plan = None
 
     def _save(self, state):
         state['history'] = state['history'][-HISTORY_KEPT:]

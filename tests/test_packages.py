@@ -219,3 +219,53 @@ def test_package_document_identity_must_match_manifest(unlocked):
         )
         archive.writestr('works/0/work/.atelierx/work.json', json.dumps({'id': 'W010'}))
     assert _upload(unlocked, buffer.getvalue()).status_code == 400
+
+
+@pytest.mark.parametrize('persistent', [False, True])
+def test_partial_work_import_retries_rollback_before_admitting_requests(unlocked, monkeypatch, persistent):
+    server = unlocked.app.state.app
+    wid, adopted = _work_with_an_adopted_image(unlocked)
+    before_works = {path.name for path in server.paths.works.iterdir()}
+    before_files = {path for path in server.paths.output.rglob('*') if path.is_file()}
+    reviews = server.paths.output / 'reviews.json'
+    before_reviews = reviews.read_bytes()
+    before_image = (server.paths.output / adopted).read_bytes()
+    archive = unlocked.post('/api/packages/works/export', json={'ids': [wid]}).content
+    token = _upload(unlocked, archive).json()['token']
+    merge = server.packages._merge_reviews
+    scan = server.image.gallery.scan
+    failed_scans = 0
+
+    def interrupted_merge(*args):
+        merge(*args)
+        raise OSError('import interrupted')
+
+    def scan_during_rollback(*args, **kwargs):
+        nonlocal failed_scans
+        failed_scans += 1
+        if persistent or failed_scans == 1:
+            raise OSError('gallery index unavailable')
+        return scan(*args, **kwargs)
+
+    monkeypatch.setattr(server.packages, '_merge_reviews', interrupted_merge)
+    monkeypatch.setattr(server.image.gallery, 'scan', scan_during_rollback)
+    url = '/api/packages/works/import'
+    body = {'token': token, 'works': [{'index': 0}]}
+    if persistent:
+        response = unlocked.post(url, json=body)
+        assert response.status_code == 409
+        assert response.json()['error']['key'] == 'server.package.recovery_failed'
+        assert 'gallery index unavailable' in response.json()['error']['text']
+        blocked = unlocked.get('/api/works')
+        assert (
+            blocked.status_code == 409 and blocked.json()['error']['key'] == 'server.data.recovery_required'
+        )
+    else:
+        with pytest.raises(OSError, match='gallery index unavailable'):
+            unlocked.post(url, json=body)
+        assert unlocked.get('/api/works').status_code == 200
+    assert failed_scans >= 2
+    assert {path.name for path in server.paths.works.iterdir()} == before_works
+    assert {path for path in server.paths.output.rglob('*') if path.is_file()} == before_files
+    assert reviews.read_bytes() == before_reviews
+    assert (server.paths.output / adopted).read_bytes() == before_image

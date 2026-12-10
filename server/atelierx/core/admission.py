@@ -33,6 +33,15 @@ class Admission:
     @contextmanager
     def enter(self):
         with self.lock:
+            if self.quarantined:
+                raise AppError(
+                    Msg(
+                        'server.data.recovery_required',
+                        'Data recovery is incomplete. Close AtelierX, check the data against your backup, '
+                        'then restart.',
+                    ),
+                    409,
+                )
             if self.stopping:
                 raise AppError(
                     Msg(
