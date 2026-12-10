@@ -14,7 +14,7 @@ import MossLayoutEditor, { MossBadge } from './MossLayoutEditor';
 import LibraryImport from './LibraryImport';
 import { SERVICE_NAMES } from './serviceSettings';
 import SceneFolders from './SceneFolders';
-import { legacySceneComposition, sceneMatches, scenePrompt, useSceneFolders, type LibraryScope } from '../../lib/scenes';
+import { createSceneFolderResolver, legacySceneComposition, sceneMatches, scenePrompt, useSceneFolders, type LibraryScope } from '../../lib/scenes';
 
 const sceneName = (name: string) => name.trim() || t('scene.unnamed');
 
@@ -138,7 +138,8 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
     enabled: Boolean(deleting),
   });
   const references = usage.data?.expressions?.find((entry) => entry.id === deleting?.id)?.count ?? 0;
-  const isInFolder = (item: Item) => !folderId || (folderId === 'unfiled' ? !item.folder : item.folder === folderId);
+  const folderOf = createSceneFolderResolver(folderList);
+  const isInFolder = (item: Item) => !folderId || folderOf(item) === folderId;
   const query = filter.toLowerCase();
   const visibleItems = allItems.filter((item) => !service || SERVICE_TARGETS[service].some((target) => fits(item, target)));
   const list = visibleItems.filter((item) => isScene

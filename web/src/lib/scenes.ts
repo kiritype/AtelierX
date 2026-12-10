@@ -20,6 +20,13 @@ export type SceneItem = {
   group?: string;
 };
 
+export const UNFILED = 'unfiled';
+
+export function createSceneFolderResolver(folders: readonly SceneFolder[]) {
+  const known = new Set(folders.map((folder) => folder.id));
+  return (item: Pick<SceneItem, 'folder'>) => item.folder && known.has(item.folder) ? item.folder : UNFILED;
+}
+
 export function useSceneFolders(workId?: string, enabled = true) {
   return useQuery({
     queryKey: ['scene-folders', workId],

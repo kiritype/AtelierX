@@ -2,7 +2,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { useId, useState, type ReactNode } from 'react';
 import { ApiError, del, put } from '../../api';
 import { t, tm } from '../../i18n';
-import type { LibraryScope, SceneFolder } from '../../lib/scenes';
+import { createSceneFolderResolver, UNFILED, type LibraryScope, type SceneFolder } from '../../lib/scenes';
 import { useToast } from '../Toasts';
 import { Dialog } from '../ui';
 
@@ -18,7 +18,7 @@ export function SceneFolderSelect({ folders, items, value, onChange }: {
   return <label className="col">{t('scene.folders')}
     <select value={value} onChange={(event) => onChange(event.target.value)}>
       <option value="">{t('scene.all')} ({items.length})</option>
-      <option value="unfiled">{t('scene.unfiled')} ({counts.get(UNFILED) ?? 0})</option>
+      <option value={UNFILED}>{t('scene.unfiled')} ({counts.get(UNFILED) ?? 0})</option>
       {folders.map((folder) => <option key={folder.id} value={folder.id}>
         {folder.name} · {t('lib.scope.' + folder.scope)} ({counts.get(folder.id) ?? 0})
       </option>)}
@@ -26,14 +26,13 @@ export function SceneFolderSelect({ folders, items, value, onChange }: {
   </label>;
 }
 
-const UNFILED = 'unfiled';
 const FOLDER_SCOPES: LibraryScope[] = ['work', 'global'];
 
 function countByFolder(items: { folder?: string }[], folders: SceneFolder[]) {
-  const known = new Set(folders.map((folder) => folder.id));
+  const folderOf = createSceneFolderResolver(folders);
   const counts = new Map<string, number>();
   for (const item of items) {
-    const id = item.folder && known.has(item.folder) ? item.folder : UNFILED;
+    const id = folderOf(item);
     counts.set(id, (counts.get(id) ?? 0) + 1);
   }
   return counts;

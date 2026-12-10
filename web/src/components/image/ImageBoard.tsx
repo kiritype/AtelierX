@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Fragment, useState } from 'react';
 import { ApiError, get, put } from '../../api';
 import { t, tm } from '../../i18n';
-import { useSceneFolders } from '../../lib/scenes';
+import { createSceneFolderResolver, useSceneFolders } from '../../lib/scenes';
 import { useToast } from '../Toasts';
 import { sendToGenerate, type Target } from './ImageGenerate';
 import { SceneFolderSelect } from './SceneFolders';
@@ -42,7 +42,8 @@ export default function ImageBoard({
   const { expressions: allExpressions, characters } = board.data;
   const folderList = folders.data ?? [];
   const activeFolder = sceneFolder && (sceneFolder === 'unfiled' || folderList.some((folder) => folder.id === sceneFolder)) ? sceneFolder : '';
-  const expressions = allExpressions.filter((e) => !activeFolder || (activeFolder === 'unfiled' ? !e.folder : e.folder === activeFolder));
+  const folderOf = createSceneFolderResolver(folderList);
+  const expressions = allExpressions.filter((scene) => !activeFolder || folderOf(scene) === activeFolder);
   const expressionIds = new Set(expressions.map((e) => e.id));
   const percent = (a: number, r: number) => (r ? Math.round((a / r) * 100) : 100);
 

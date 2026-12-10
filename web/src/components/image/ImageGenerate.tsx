@@ -24,7 +24,7 @@ import { settingsFromPreset } from '../../lib/presetSettings';
 import CharacterOutfitTable from './CharacterOutfitTable';
 import GenerationResolution, { ShotResolution } from './GenerationResolution';
 import { SceneFolderSelect } from './SceneFolders';
-import { sceneMatches, useSceneFolders, type SceneItem } from '../../lib/scenes';
+import { createSceneFolderResolver, sceneMatches, useSceneFolders, type SceneItem } from '../../lib/scenes';
 import ShotPicker, { ShotDetails } from './ShotPicker';
 import { AUTO_SHOT, shotChoiceRequest, shotLabel, shotSlotLabels, useShotLibrary, type Shot, type ShotChoice } from '../../lib/shots';
 
@@ -236,7 +236,8 @@ export default function ImageGenerate({ workId, openQueue, openItem, openSetting
   const commonView = visibleFor(Object.values(commons.data ?? {}), target, chosenCommons, showOthers);
   const hiddenCount = commonView.hidden;
   const scenes = availableExpressions;
-  const folderScenes = scenes.filter((item) => !sceneFolder || (sceneFolder === 'unfiled' ? !item.folder : item.folder === sceneFolder));
+  const folderOf = createSceneFolderResolver(folders.data ?? []);
+  const folderScenes = scenes.filter((item) => !sceneFolder || folderOf(item) === sceneFolder);
   const shownScenes = folderScenes.filter((item) => sceneMatches(item, sceneFilter, compositions.data));
   const selectScenes = (items: LibItem[], on: boolean) => {
     const ids = new Set(items.map((item) => item.id));

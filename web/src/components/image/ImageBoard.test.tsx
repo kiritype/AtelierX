@@ -8,14 +8,14 @@ import ImageBoard from './ImageBoard';
 
 vi.mock('../../api', async original => ({ ...await original<typeof import('../../api')>(), get: vi.fn(), put: vi.fn() }));
 
-it('filters completeness board columns, progress, and missing targets by scene folder', async () => {
+it.each(['', 'deleted-folder'])('filters board progress and missing targets for unfiled scenes with folder %j', async (folder) => {
   (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   sessionStorage.clear();
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   qc.setQueryData(['image-board', 'W001'], {
     expressions: [
       { id: 'e1', name: 'Cafe smile', rating: 'general', folder: 'f1' },
-      { id: 'e2', name: 'Rain cry', rating: 'general', folder: '' },
+      { id: 'e2', name: 'Rain cry', rating: 'general', folder },
     ],
     characters: [{
       id: 'C001',
@@ -48,6 +48,7 @@ it('filters completeness board columns, progress, and missing targets by scene f
     expect(host.textContent).toContain(t('board.progress', { adopted: 1, required: 2, percent: 50 }));
 
     const select = host.querySelector('select') as HTMLSelectElement;
+    expect(select.querySelector('option[value="unfiled"]')?.textContent).toContain('(1)');
     await act(async () => {
       select.value = 'f1';
       select.dispatchEvent(new Event('change', { bubbles: true }));

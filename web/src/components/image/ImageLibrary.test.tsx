@@ -224,6 +224,23 @@ it('selects a requested expression without discarding an unsaved edit automatica
   expect(confirm).toHaveBeenCalledTimes(2);
 });
 
+it('lists both missing folder references and unassigned scenes under the unfiled count', async () => {
+  await act(async () => {
+    qc.setQueryData(['scene-folders', 'work'], [{ id: 'known', name: 'Known', scope: 'work' }]);
+    qc.setQueryData(key, {
+      one: initial,
+      orphan: { ...initial, id: 'orphan', folder: 'deleted-folder' },
+      filed: { ...initial, id: 'filed', folder: 'known' },
+    });
+  });
+  await advance();
+  const unfiled = [...host.querySelectorAll<HTMLButtonElement>('.scene-tree-panel .scene-folder-row')]
+    .find((row) => row.textContent?.startsWith(t('scene.unfiled')))!;
+  expect(unfiled.textContent).toContain('2');
+  await act(async () => unfiled.click());
+  expect(rowIds()).toEqual(['one', 'orphan']);
+});
+
 it('finds scenes by background tag and moves checked scenes between populated folders', async () => {
   const folders = [
     { id: 'first', name: 'My collection 1', scope: 'work', revision: 'first-revision' },

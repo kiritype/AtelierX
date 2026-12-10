@@ -80,6 +80,27 @@ async function expectRequest(expressionIds: string[], action = 'gen.preview') {
   expect(request.targets).toEqual(expressionIds.map(target));
 }
 
+it('includes scenes pointing to a missing folder in the unfiled count and batch request', async () => {
+  qc.setQueryData(['scene-folders', 'work'], [{ id: 'known', name: 'Known', scope: 'work' }]);
+  qc.setQueryData(['image-lib', 'expressions', 'work'], {
+    shared: { ...expressions.shared, folder: 'deleted-folder' },
+    anima: { ...expressions.anima, folder: 'known' },
+    loose: { ...expressions.shared, id: 'loose', name: 'Loose' },
+  });
+  await render();
+  const option = host.querySelector<HTMLOptionElement>('option[value="unfiled"]')!;
+  expect(option.textContent).toContain('(2)');
+  const select = option.closest('select')!;
+  await act(async () => {
+    select.value = 'unfiled';
+    select.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  expect(shown()).toEqual([t('scene.select_folder'), 'Shared smile', 'Loose']);
+  await click(host.querySelector<HTMLInputElement>(`input[aria-label="${t('gen.table.all')}"]`)!);
+  await click(box(t('scene.select_folder')));
+  await expectRequest(['shared', 'loose'], 'gen.enqueue');
+});
+
 it('filters expressions and select-all by service, retaining shared and previous selections', async () => {
   await render();
   expect(shown()).toEqual([t('scene.select_shown'), 'Shared smile', 'Anima smile']);
