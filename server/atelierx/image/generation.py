@@ -215,7 +215,9 @@ class GenerationMixin:
                     )
                 )
             settings = service.validate_settings(raw_settings)
-            self._check_repeat(service, body, settings)
+            with self.queue.lock:
+                signature = self._check_repeat(service, body, settings)
+                self._recent_requests[signature] = time.monotonic()
         composer = Composer(self.paths, work)
         if len(targets) > 1:
             # Per-target edits would land on the wrong images when several are queued at once.
@@ -430,7 +432,23 @@ class GenerationMixin:
                     job['seed'] = seed
                     job['snapshot']['settings']['seed'] = seed
 
-        self.queue.add(jobs, rollback_on_save_error=True)
+        if first.get('service', DEFAULT_SERVICE) == DEFAULT_SERVICE:
+            self.queue.add(jobs, rollback_on_save_error=True)
+        else:
+            snapshot = first['snapshot']
+            repeat_request = {
+                **body,
+                'count': count,
+                'positive': snapshot['positive'],
+                'negative': snapshot['negative'],
+            }
+            # An identical request can proceed if admission or persistence fails.
+            with self.queue.lock:
+                signature = self._check_repeat(
+                    self.services[first['service']], repeat_request, snapshot['settings']
+                )
+                self.queue.add(jobs, rollback_on_save_error=True)
+                self._recent_requests[signature] = time.monotonic()
         if count == 1:
             return {'job_id': jobs[0]['id']}
         return {'job_id': jobs[0]['id'], 'job_ids': [job['id'] for job in jobs], 'count': len(jobs)}
@@ -616,11 +634,6 @@ class GenerationMixin:
                         limit=limit,
                     )
                 )
-            self._check_repeat(
-                service,
-                {**body, 'count': count, 'positive': final_positive, 'negative': final_negative},
-                settings,
-            )
         job_id = uuid.uuid4().hex
         created = now()
         request = {
@@ -798,7 +811,7 @@ class GenerationMixin:
                 ),
                 409,
             )
-        recent[signature] = moment
+        return signature
 
     # --- queue actions -----------------------------------------------------------------------------------------------
     def cancel(self, job_id):

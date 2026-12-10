@@ -640,3 +640,23 @@ def test_single_batch_inherits_fixed_preset_seed_unless_overridden(unlocked, mon
 
     assert batch_seeds(request) == [123, 123, 123]
     assert batch_seeds({**request, 'settings': {'seed': -1}, 'repeat_ok': True}) == [1000, 1001, 1002]
+
+
+def test_single_batch_retry_after_queue_save_failure_is_not_a_duplicate(unlocked, monkeypatch):
+    client = unlocked
+    _, runtime = _setup(client, standalone=True)
+    request = {'positive': 'harbor', 'service': 'novelai', 'count': 2}
+
+    def fail_save():
+        raise PermissionError('test queue write failed')
+
+    with monkeypatch.context() as context:
+        context.setattr(runtime.queue, 'persist', fail_save)
+        with pytest.raises(PermissionError):
+            runtime.enqueue_single(None, request)
+    assert runtime.queue.queued_count() == 0
+    saved = client.post('/api/image/single', json=request)
+    assert saved.status_code == 200, saved.text
+    assert len(saved.json()['job_ids']) == runtime.queue.queued_count() == 2
+    assert client.post('/api/image/single', json=request).status_code == 409
+    assert runtime.queue.queued_count() == 2
