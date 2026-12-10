@@ -619,3 +619,24 @@ def test_single_enqueue_internet_service_limit_and_repeat_with_count(unlocked, m
         json={'positive': 'harbor', 'service': 'novelai', 'count': 2, 'repeat_ok': True},
     )
     assert again.status_code == 200 and again.json()['count'] == 2
+
+
+def test_single_batch_inherits_fixed_preset_seed_unless_overridden(unlocked, monkeypatch):
+    client = unlocked
+    _, runtime = _setup(client, standalone=True)
+    library.save_preset(
+        runtime.paths, 'fixed-seed', {'name': 'Fixed seed', 'service': 'novelai', 'settings': {'seed': 123}}
+    )
+    request = {'positive': 'harbor', 'service': 'novelai', 'preset_id': 'fixed-seed', 'count': 3}
+    seeds = iter(range(1000, 1010))
+    monkeypatch.setattr('atelierx.image.generation.secrets.randbits', lambda bits: next(seeds))
+
+    def batch_seeds(body):
+        res = client.post('/api/image/single', json=body)
+        assert res.status_code == 200, res.text
+        jobs = [runtime.queue.get(ident) for ident in res.json()['job_ids']]
+        assert all(job['snapshot']['settings']['seed'] == job['seed'] for job in jobs)
+        return [job['seed'] for job in jobs]
+
+    assert batch_seeds(request) == [123, 123, 123]
+    assert batch_seeds({**request, 'settings': {'seed': -1}, 'repeat_ok': True}) == [1000, 1001, 1002]

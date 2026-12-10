@@ -33,6 +33,10 @@ log = logging.getLogger(__name__)
 DEFAULT_SERVICE = 'comfyui'
 
 
+def _random_single_seed(service_id):
+    return secrets.randbelow(2**31) if service_id == 'pixai' else secrets.randbits(32)
+
+
 class GenerationMixin:
     """Generation over ``ImageRuntime`` (expects paths, works, queue, services, lock, gpu, stop)."""
 
@@ -414,19 +418,18 @@ class GenerationMixin:
         first = self._single_job(work, body, reference_entry=reference_entry, count=count)
         jobs = [first]
         if count > 1:
-            req_seed = (body.get('settings') or {}).get('seed', -1)
-            random_seed = req_seed in (-1, None)
-            service_id = first['service']
             for _ in range(count - 1):
                 clone = copy.deepcopy(first)
                 clone['id'] = uuid.uuid4().hex
                 clone['created_at'] = now()
                 clone['snapshot']['run_created_at'] = clone['created_at']
-                if random_seed:
-                    seed = secrets.randbelow(2**31) if service_id == 'pixai' else secrets.randbits(32)
-                    clone['seed'] = seed
-                    clone['snapshot']['settings']['seed'] = seed
                 jobs.append(clone)
+            if first['seed'] == -1:
+                for job in jobs:
+                    seed = _random_single_seed(first['service'])
+                    job['seed'] = seed
+                    job['snapshot']['settings']['seed'] = seed
+
         self.queue.add(jobs, rollback_on_save_error=True)
         if count == 1:
             return {'job_id': jobs[0]['id']}
@@ -596,11 +599,10 @@ class GenerationMixin:
             raise ValueError(
                 Msg('server.single.prompt_length', 'Prompts must be text of at most 30,000 characters.')
             )
-        seed = (
-            (secrets.randbelow(2**31) if service.id == 'pixai' else secrets.randbits(32))
-            if settings.get('seed', -1) == -1
-            else settings['seed']
-        )
+        seed = settings.get('seed', -1)
+        # Keep the effective seed on multi-image templates until each job is prepared.
+        if count == 1 and seed == -1:
+            seed = _random_single_seed(service.id)
         actual = {**settings, 'seed': seed}
         if service.id != DEFAULT_SERVICE:
             limit = self.service_config.limit()
