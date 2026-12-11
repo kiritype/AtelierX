@@ -2902,6 +2902,7 @@
   "reference.choose_saved": "저장한 참조에서 선택",
   "reference.no_saved_assets": "저장한 참조 이미지가 없습니다. 먼저 파일을 올리세요.",
   "reference.standalone_history": "작품 없이 생성한 최근 참조 결과",
+  "reference.work_history_limit": "이 작품의 참조 생성 이력은 최근 100건까지 한 페이지에 {size}건씩 표시됩니다.",
   "reference.generation_mode": "참조 생성 방식",
   "reference.single_mode": "한 장 생성",
   "reference.emotions_mode": "감정 일괄 생성",
