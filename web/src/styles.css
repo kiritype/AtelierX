@@ -807,16 +807,16 @@ table.plain td, table.plain th { border-bottom: 1px solid var(--border); padding
 .tools-tabs button { font-size: 12px; padding: 3px 8px; }
 /* Mark the current location at its leading edge, and active modes along the bottom. */
 .image-lib-kinds .tree-row[aria-current], .scene-tree-panel .scene-folder-row[aria-current],
-.image-lib-list .list-row.sel, .gallery-tree .tree-link[aria-current] {
+.image-lib-list .list-row.sel, .tree-link[aria-current] {
   background: var(--selection-bg); color: var(--selection-text); font-weight: 600;
   box-shadow: inset 3px 0 var(--selection-border);
 }
-.image-lib-list .list-row.sel .faint, .gallery-tree .tree-link[aria-current] .faint { color: var(--text-2); }
+.image-lib-list .list-row.sel .faint, .tree-link[aria-current] .faint { color: var(--text-2); }
 .seg button[aria-pressed='true'], .tools-tabs button[aria-pressed='true'], .gallery-toolbar button[aria-expanded='true'] {
   background: var(--selection-bg); color: var(--selection-text); font-weight: 600;
   box-shadow: inset 0 -3px var(--selection-border);
 }
-.seg button:focus-visible, .image-lib-kinds button:focus-visible, .gallery-tree .tree-link:focus-visible,
+.seg button:focus-visible, .image-lib-kinds button:focus-visible, .tree-link:focus-visible,
 .scene-tree-panel .scene-folder-row:focus-visible { outline-offset: -2px; }
 .tools-tabs button.unavailable { opacity: .5; }
 .tools-tabs button.unavailable.on { opacity: .8; }
