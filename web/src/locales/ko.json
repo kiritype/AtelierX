@@ -2587,6 +2587,7 @@
   "presets.seed_confirm": "미리보기 시드를 바꾸면 모든 미리보기가 \"오래됨\"이 됩니다. 바꿀까요?",
   "presets.apply": "생성 화면에 적용",
   "presets.duplicate": "복제",
+  "presets.delete_confirm": "저장된 그림체 프리셋 ‘{name}’과 미리보기를 삭제할까요?",
   "presets.copy": "복사본",
   "gen_info.made_with": "만든 도구",
   "gen_info.correct_hint": "판별이 틀렸으면 고르세요. 보기에만 쓰입니다.",

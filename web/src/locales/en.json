@@ -2433,6 +2433,7 @@
   "presets.seed_confirm": "Changing the preview seed makes every preview stale. Change it?",
   "presets.apply": "Use on the generate screen",
   "presets.duplicate": "Duplicate",
+  "presets.delete_confirm": "Delete the saved style preset “{name}” and its preview?",
   "presets.copy": "copy",
   "gen_info.made_with": "Made with",
   "gen_info.correct_hint": "Choose another if this is wrong. It only changes what is shown.",

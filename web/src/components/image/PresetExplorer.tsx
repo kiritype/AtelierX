@@ -3,7 +3,7 @@ import { useEffect, useRef, useState } from 'react';
 import { ApiError, del, get, post, put } from '../../api';
 import { t, tm } from '../../i18n';
 import { PRESET_HANDOFF, SINGLE_PRESET_HANDOFF } from '../../lib/presetHandoff';
-import { displayName, nameIdHint } from '../../lib/nameLabels';
+import { displayName, nameIdHint, nameLabel } from '../../lib/nameLabels';
 import Explorer, { type Facet } from '../explorer/Explorer';
 import { useToast } from '../Toasts';
 import { useUnsaved } from '../Unsaved';
@@ -245,7 +245,7 @@ export default function PresetExplorer({ workId, openGenerate, openSingle, canOp
           <button
             className="danger"
             onClick={async () => {
-              if (!confirm(t('lib.delete_confirm', { id: draft.id }))) return;
+              if (!confirm(t('presets.delete_confirm', { name: nameLabel(storedPreset, all) }))) return;
               try {
                 qc.setQueryData(['image-presets'], await del(`/api/image/presets/${draft.id}`));
                 setDraft(null);
