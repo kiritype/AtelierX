@@ -997,14 +997,14 @@ a.button.disabled { opacity: .5; pointer-events: none; }
 .explorer-search { width: 180px; }
 .explorer-body { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1fr) minmax(300px, 34%); }
 .explorer-grid { overflow: auto; padding: 12px; display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); grid-auto-rows: max-content; gap: 10px; align-content: start; }
-.explorer-card { position: relative; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; cursor: pointer; background: var(--surface); }
+.explorer-card { position: relative; border: 1px solid var(--border); border-radius: 8px; overflow: hidden; cursor: pointer; background: var(--panel); }
 .explorer-card:hover { border-color: var(--text-3); }
 .explorer-card.sel { outline: 2px solid var(--accent); outline-offset: -1px; }
 .explorer-check { position: absolute; top: 6px; left: 6px; z-index: 1; }
 .explorer-detail { border-left: 1px solid var(--border); overflow: auto; min-height: 0; }
 .explorer-compare { flex: 1; overflow: auto; padding: 12px; }
 @media (max-width: 900px) { .explorer-body { grid-template-columns: 1fr; } .explorer-detail { border-left: 0; border-top: 1px solid var(--border); } }
-.preset-thumb { position: relative; aspect-ratio: 1; display: flex; align-items: center; justify-content: center; background: var(--bg-2, #0001); }
+.preset-thumb { position: relative; aspect-ratio: 1; display: flex; align-items: center; justify-content: center; background: var(--panel-2); }
 .preset-thumb.large { aspect-ratio: auto; height: 360px; }
 .preset-thumb.large img { width: 100%; height: 100%; object-fit: contain; }
 .preset-stale { position: absolute; right: 6px; bottom: 6px; }
@@ -1023,7 +1023,7 @@ a.button.disabled { opacity: .5; pointer-events: none; }
 .image-info-drop.dragging { border-color: var(--accent); }
 .image-info-content { display: grid; grid-template-columns: minmax(280px, 1fr) minmax(320px, 1fr); gap: 20px; min-width: 0; }
 .image-info-content figure { margin: 0; min-width: 0; }
-.image-info-content figure img { display: block; width: 100%; max-height: 70vh; object-fit: contain; background: var(--bg-2); }
+.image-info-content figure img { display: block; width: 100%; max-height: 70vh; object-fit: contain; background: var(--panel-2); }
 .image-info-content figcaption { margin-top: 6px; overflow-wrap: anywhere; }
 .image-info-content section { min-width: 0; }
 .image-info-raw { max-height: 320px; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; user-select: text; }
