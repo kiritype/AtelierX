@@ -24,6 +24,10 @@
   --success: #287843;
   --success-bg: #e8f5ec;
   --badge-on-fill: #ffffff;
+  --tag-artist: #c0392b;
+  --tag-character: #00745f;
+  --tag-copyright: #8e44ad;
+  --tag-meta: #a54100;
   --badge-on-adopted: #24221e;
   --selected: #e6e3dc;
   --hover: #efece6;
@@ -68,6 +72,10 @@
   --success: #6fcf8e;
   --success-bg: #1f3427;
   --badge-on-fill: #1b1a18;
+  --tag-artist: #ff9186;
+  --tag-character: #57d6bb;
+  --tag-copyright: #cb9ee8;
+  --tag-meta: #ffa372;
   --badge-on-adopted: #1b1a18;
   --selected: #34322e;
   --hover: #2e2c29;
@@ -255,7 +263,7 @@ button.start-choice { min-height: 104px; display: flex; align-items: center; gap
   border-radius: 2px; background: var(--accent); }
 .activity-divider { width: 32px; height: 1px; margin: 6px 0; background: var(--border-strong); flex-shrink: 0; }
 .activity .dot { position: absolute; top: 3px; right: 8px; min-width: 16px; height: 16px; border-radius: 8px;
-  background: var(--accent); color: #fff; font-size: 10px; line-height: 16px; padding: 0 3px; }
+  background: var(--accent); color: var(--badge-on-fill); font-size: 10px; line-height: 16px; padding: 0 3px; }
 .side { border-right: 1px solid var(--border); background: var(--panel); overflow: auto; min-width: 0; }
 .side-head { display: flex; align-items: center; gap: 2px; min-height: 40px; padding: 4px 6px 4px 12px; font-weight: 700;
   font-size: 13px; color: var(--text-2); border-bottom: 1px solid var(--border); }
@@ -509,7 +517,10 @@ table.plain td, table.plain th { border-bottom: 1px solid var(--border); padding
   background: var(--panel); border: 1px solid var(--border-strong); border-radius: var(--radius); box-shadow: 0 6px 20px rgba(0, 0, 0, 0.15); }
 .tag-option { display: flex; gap: 8px; padding: 4px 10px; cursor: pointer; font-size: 12px; }
 .tag-option.on, .tag-option:hover { background: var(--hover); }
-.cat-artist { color: #c0392b; } .cat-character { color: #16a085; } .cat-copyright { color: #8e44ad; } .cat-meta { color: #d35400; }
+.cat-artist { color: var(--tag-artist); }
+.cat-character { color: var(--tag-character); }
+.cat-copyright { color: var(--tag-copyright); }
+.cat-meta { color: var(--tag-meta); }
 
 /* Image screens */
 .image-lib-frame { height: 100%; min-width: 0; container: library / inline-size; }
