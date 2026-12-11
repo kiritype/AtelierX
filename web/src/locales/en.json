@@ -2661,6 +2661,7 @@
   "lib.share.choice.skip": "Skip",
   "lib.share.choice.overwrite": "Overwrite",
   "lib.share.same": "Same content.",
+  "lib.share.includes_composition": "The composition linked to this scene will also be imported.",
   "lib.share.shadowed": "This work has its own item with the same id, so this work keeps using that one.",
   "lib.share.unknown": "Not on this PC (kept as is): {list}",
   "lib.share.imported": "Imported {n}.",
