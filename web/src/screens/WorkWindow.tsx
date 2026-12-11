@@ -286,6 +286,20 @@ export default function WorkWindow({ workId, help, initialDeployCode, onOpenWork
   });
 
   const unsavedTabs = tabs.filter((tab) => unsaved.dirty(tabKey(tab)));
+  const hasUnsavedTabs = unsavedTabs.length > 0;
+  useEffect(() => {
+    if (!hasUnsavedTabs) return;
+    const beforeUnload = (event: BeforeUnloadEvent) => {
+      // The desktop host confirms window close and checks drafts before restarting for an update.
+      // Its bridge can become available after the first edit.
+      if ('pywebview' in window && window.pywebview) return;
+      event.preventDefault();
+      event.returnValue = true;
+    };
+    window.addEventListener('beforeunload', beforeUnload);
+    return () => window.removeEventListener('beforeunload', beforeUnload);
+  }, [hasUnsavedTabs]);
+
   // What can be saved from here (item text and the like); screens saved only with their own button cannot.
   const savable = (tab: Tab) => unsaved.canSave(tabKey(tab));
   const guarded = (run: () => Promise<void>) => () => (unsavedTabs.length ? setPending({ run }) : run());
