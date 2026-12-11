@@ -822,6 +822,7 @@
   "gen.enqueue": "대기열에 넣기",
   "gen.expressions": "장면 프리셋",
   "gen.expressions_target_hint": "선택한 서비스·모델 계열에 맞는 장면만 표시하고 생성합니다.",
+  "gen.hidden_scenes": "폴더나 검색 조건으로 가려진 장면 {n}개도 생성 대상에 포함됩니다.",
   "gen.handed_expressions_excluded": "현재 서비스·모델 계열에서 사용할 수 없는 장면의 조합 {n}개를 제외했습니다.",
   "gen.extras": "구도·배경·artist 태그·공통",
   "gen.family": "모델 계열",
