@@ -2737,6 +2737,7 @@
   "reference.choose_saved": "Choose from saved references",
   "reference.no_saved_assets": "No reference images saved yet. Upload a file first.",
   "reference.standalone_history": "Recent image-only reference results",
+  "reference.work_history_limit": "Showing up to the latest 100 reference generations for this work, {size} per page.",
   "reference.generation_mode": "Reference generation mode",
   "reference.single_mode": "Generate one image",
   "reference.emotions_mode": "Batch by emotion",
