@@ -80,6 +80,61 @@ async function expectRequest(expressionIds: string[], action = 'gen.preview') {
   expect(request.targets).toEqual(expressionIds.map(target));
 }
 
+it('counts selected scenes hidden by folder and search only when they are still submitted', async () => {
+  qc.setQueryData(['scene-folders', 'work'], [{ id: 'cafe', name: 'Cafe', scope: 'work' }]);
+  qc.setQueryData(['image-lib', 'expressions', 'work'], {
+    ...expressions, shared: { ...expressions.shared, folder: 'cafe' }, nai: { ...expressions.nai, folder: 'cafe' },
+  });
+  await render();
+  const folder = host.querySelector<HTMLOptionElement>('option[value="cafe"]')!.closest('select')!;
+  const search = host.querySelector<HTMLInputElement>('.image-gen-pick input[type=search]')!;
+  const chooseFolder = (id: string) => act(async () => {
+    folder.value = id;
+    folder.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  const query = (value: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, value);
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const expectHidden = (n: number) => {
+    const message = host.querySelector('.image-gen-pick p[role=status]');
+    if (n) expect(message?.textContent).toBe(t('gen.hidden_scenes', { n }));
+    else expect(message).toBeNull();
+  };
+  await click(host.querySelector<HTMLInputElement>(`input[aria-label="${t('gen.table.all')}"]`)!);
+  await click(box(t('scene.select_shown')));
+  expectHidden(0);
+  await chooseFolder('cafe');
+  expectHidden(1);
+  expectTotal(2);
+  await query('no matches');
+  expectHidden(2);
+  await expectRequest(['shared', 'anima']);
+  await query('');
+  await click(box(t('scene.select_folder')));
+  expectHidden(1);
+  expectTotal(1);
+  await expectRequest(['anima'], 'gen.enqueue');
+  await click(button('NovelAI'));
+  expectHidden(0);
+  expectTotal(0);
+  await click(box(t('scene.select_folder')));
+  await query('NAI');
+  expectHidden(1);
+  expectTotal(2);
+  await click(box(t('scene.select_shown')));
+  expectHidden(1);
+  expectTotal(1);
+  await expectRequest(['shared'], 'gen.enqueue');
+  await chooseFolder('');
+  await query('');
+  expectHidden(0);
+  await click(button('ComfyUI'));
+  expectHidden(0);
+  expectTotal(2);
+  await expectRequest(['anima', 'shared']);
+});
+
 it('includes scenes pointing to a missing folder in the unfiled count and batch request', async () => {
   qc.setQueryData(['scene-folders', 'work'], [{ id: 'known', name: 'Known', scope: 'work' }]);
   qc.setQueryData(['image-lib', 'expressions', 'work'], {

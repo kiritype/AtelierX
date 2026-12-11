@@ -757,6 +757,7 @@
   "gen.enqueue": "Queue",
   "gen.expressions": "Scene presets",
   "gen.expressions_target_hint": "Only scenes for the selected service and model family are shown and generated.",
+  "gen.hidden_scenes": "Selected scenes hidden by the folder or search filter will also be generated ({n}).",
   "gen.handed_expressions_excluded": "Excluded {n} combinations whose scenes are unavailable for the current service and model family.",
   "gen.extras": "Composition, background, artist tags, common",
   "gen.family": "Model family",

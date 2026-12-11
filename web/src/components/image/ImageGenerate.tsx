@@ -245,6 +245,8 @@ export default function ImageGenerate({ workId, openQueue, openItem, openSetting
   const folderOf = createSceneFolderResolver(folders.data ?? []);
   const folderScenes = scenes.filter((item) => !sceneFolder || folderOf(item) === sceneFolder);
   const shownScenes = folderScenes.filter((item) => sceneMatches(item, sceneFilter, compositions.data));
+  const shownSceneIds = new Set(shownScenes.map((scene) => scene.id));
+  const hiddenSceneCount = chosenExpressions.filter((id) => !shownSceneIds.has(id)).length;
   const selectScenes = (items: LibItem[], on: boolean) => {
     const ids = new Set(items.map((item) => item.id));
     setExprs((current) => on ? [...new Set([...current, ...ids])] : current.filter((id) => !ids.has(id)));
@@ -330,6 +332,9 @@ export default function ImageGenerate({ workId, openQueue, openItem, openSetting
             {sceneFolder && !sceneFilter.trim() ? t('scene.select_folder') : t('scene.select_shown')}
           </label>
         </div>
+        {!handed && hiddenSceneCount > 0 && <p role="status" className="warn-text small">
+          {t('gen.hidden_scenes', { n: hiddenSceneCount })}
+        </p>}
         <div className="row" style={{ flexWrap: 'wrap' }}>
           {shownScenes.map((e) => (
             <label key={e.id} className="row" style={{ gap: 4 }}>
