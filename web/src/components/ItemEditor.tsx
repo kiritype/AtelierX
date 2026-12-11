@@ -58,6 +58,8 @@ export default function ItemEditor({
   const item = useQuery<Item>({ queryKey: ['item', workId, path], queryFn: () => get(`/api/works/${workId}/file?path=${q(path)}`) });
   const [meta, setMeta] = useState<Record<string, any>>({});
   const [body, setBody] = useState('');
+  // Reset CodeMirror only when we replace the manuscript, not on every successful save.
+  const [editorVersion, setEditorVersion] = useState(0);
   const [dirty, setDirty] = useState(false);
   const [imageDirty, setImageDirty] = useState(false);
   const [jsxDirty, setJsxDirty] = useState(false);
@@ -90,6 +92,12 @@ export default function ItemEditor({
   const [hasConflict, setHasConflict] = useState(false);
   const [comparing, setComparing] = useState(false);
   const saving = useRef(false);
+  // Even an edit followed by Undo changes the history a pending reload would erase.
+  const reloadVersion = useRef(0);
+  function markEdited() {
+    reloadVersion.current += 1;
+    setDirty(true);
+  }
   const [saveCycle, setSaveCycle] = useState(0);
   const latestEdit = useRef({ body, meta });
   latestEdit.current = { body, meta };
@@ -106,6 +114,9 @@ export default function ItemEditor({
 
   useEffect(() => {
     if (item.data && !dirty) {
+      if (baseHash.current !== null && baseHash.current !== item.data.hash && body !== item.data.body) {
+        setEditorVersion((version) => version + 1);
+      }
       setMeta(item.data.meta);
       setBody(item.data.body);
       baseHash.current = item.data.hash;
@@ -201,6 +212,7 @@ export default function ItemEditor({
     }
     if (!dirty) return true;
     saving.current = true;
+    reloadVersion.current += 1;
     try {
       const metaChanges = resolution?.metaChanges ?? { ...meta };
       if (!resolution && !metaChanges.id && kind !== 'note' && suggest.data?.id) metaChanges.id = suggest.data.id;
@@ -217,7 +229,10 @@ export default function ItemEditor({
       const unchanged = latestEdit.current.body === body && latestEdit.current.meta === meta;
       if (unchanged) {
         setMeta(saved.meta);
-        if (resolution) setBody(saved.body);
+        if (resolution && saved.body !== body) {
+          setEditorVersion((version) => version + 1);
+          setBody(saved.body);
+        }
       }
       setHasConflict(false);
       setComparing(false);
@@ -254,11 +269,14 @@ export default function ItemEditor({
   // the query may already hold that answer, in which case the effect above would not run again.
   async function reload() {
     if (dirty && !confirm(t('editor.reload_confirm'))) return;
+    const version = ++reloadVersion.current;
     const result = await item.refetch();
+    if (version !== reloadVersion.current || saving.current) return;
     if (!result.data || result.isError) {
       setError(t('editor.reload_failed'));
       return;
     }
+    setEditorVersion((version) => version + 1);
     setMeta(result.data.meta);
     setBody(result.data.body);
     baseHash.current = result.data.hash;
@@ -275,7 +293,7 @@ export default function ItemEditor({
       setImageDirty(false);
     }
     setMeta((m) => ({ ...m, [key]: value }));
-    setDirty(true);
+    markEdited();
   };
 
   async function changeKind(next: Kind) {
@@ -405,13 +423,15 @@ export default function ItemEditor({
         </div>
       )}
       <div style={{ flex: 1, minHeight: 0, overflow: 'auto' }}>
-        {(current === 'body' || current === 'code') && (
+        {/* Keep the view, including its scroll position and history, across inner tabs. */}
+        <div hidden={current !== 'body' && current !== 'code'} style={{ height: '100%' }}>
           <CodeEditor
+            key={`${workId}:${path}:${editorVersion}`}
             value={body}
             language={kind === 'jsx' ? 'jsx' : 'markdown'}
             onChange={(value) => {
               setBody(value);
-              setDirty(true);
+              markEdited();
             }}
             onAttach={(selection) =>
               window.dispatchEvent(new CustomEvent('atelierx:agent-attach', { detail: { path, ...selection } }))
@@ -419,7 +439,7 @@ export default function ItemEditor({
             menu={characterId ? imageMenu : undefined}
             onSave={save}
           />
-        )}
+        </div>
         {/* Raw HTML in a document stays text: the preview runs in the app and must never execute a document. */}
         {current === 'preview' && <div className="preview"><MessageMarkdown text={body} /></div>}
         {(current === 'image' || imageDirty) && <div style={{ display: current === 'image' ? 'block' : 'none' }}>
