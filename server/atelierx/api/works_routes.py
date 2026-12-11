@@ -90,8 +90,8 @@ async def data_trash_restore(request):
     s = st(request)
     with s.admission.exclusive(s.busy_work):
         bundle = trash_bundle(s.paths.data_trash, request.path_params['bid'])
-        checkpoint = FileCheckpoint(s.paths, [bundle])
         before = set(s.paths.works.iterdir()) if s.paths.works.is_dir() else set()
+        checkpoint = FileCheckpoint(s.paths, [bundle])
         try:
             result = s.works.restore(request.path_params['bid'])
             migrate_runtime_guarded(s)

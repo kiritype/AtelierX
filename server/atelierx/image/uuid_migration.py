@@ -555,13 +555,33 @@ def migrate_runtime_guarded(server):
         raise
 
 
+def _extended_windows_path(absolute: str) -> str:
+    """Use the extended namespace even when only a descendant will exceed MAX_PATH."""
+    if absolute.startswith(('\\\\?\\', '\\\\.\\')):
+        return absolute
+    if absolute.startswith('\\\\'):
+        return '\\\\?\\UNC\\' + absolute[2:]
+    return '\\\\?\\' + absolute
+
+
 class FileCheckpoint:
     """Exact pre-operation copy of known targets, including their absence."""
 
     def __init__(self, paths, targets):
         self.root = paths.root.resolve()
         self.folder = _journal_dir(paths) / 'operations' / uuid.uuid4().hex
+        if os.name == 'nt':
+            self.folder = Path(_extended_windows_path(os.path.abspath(self.folder)))
         self.entries = []
+        self.folder.mkdir(parents=True)
+        try:
+            self._capture(targets)
+        except BaseException:
+            # Construction failed before the caller could take ownership of the checkpoint.
+            shutil.rmtree(self.folder, ignore_errors=True)
+            raise
+
+    def _capture(self, targets):
         for target in dict.fromkeys(Path(path) for path in targets):
             target = target.resolve()
             if not target.is_relative_to(self.root) or target == self.root:
