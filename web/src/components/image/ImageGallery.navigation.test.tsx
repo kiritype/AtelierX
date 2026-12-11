@@ -16,6 +16,7 @@ let qc: QueryClient;
 let statuses: Record<string, GalleryItem['human_status']>;
 let delayNext: (() => Promise<void>) | null;
 let failNext: boolean;
+let notes: Record<string, string>;
 
 const items = Array.from({ length: 61 }, (_, index): GalleryItem => ({
   path: `folder/${String(index).padStart(3, '0')}.png`, filename: `${index}.png`, folder: 'folder',
@@ -24,7 +25,7 @@ const items = Array.from({ length: 61 }, (_, index): GalleryItem => ({
   expression_name: 'Smile', rating: '', model_family: '', postprocessed: false, created_at: '', sha256: '',
   human_status: 'unreviewed', note: `note ${index}`, auto_status: 'pending', auto_reason: '', adopted: false,
 }));
-const annotated = (item: GalleryItem): GalleryItem => ({ ...item, human_status: statuses[item.path] ?? 'unreviewed' });
+const annotated = (item: GalleryItem): GalleryItem => ({ ...item, note: notes[item.path] ?? item.note, human_status: statuses[item.path] ?? 'unreviewed' });
 const pause = async () => { await act(async () => { await new Promise(resolve => setTimeout(resolve, 0)); }); };
 const click = async (element: HTMLElement) => { await act(async () => element.click()); await pause(); };
 const currentPath = () => host.querySelector('.gallery-detail-side > .mono')?.textContent;
@@ -34,7 +35,7 @@ beforeEach(() => {
   (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
   qc = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
-  statuses = {}; delayNext = null; failNext = false;
+  statuses = {}; notes = {}; delayNext = null; failNext = false;
   vi.mocked(get).mockImplementation(async (url) => {
     if (url.startsWith('/api/image/gallery/tree')) return { works: [], folders: [], expressions: [], revision: 1 };
     if (url === '/api/image/review/rounds') return { rounds: [], enabled: false };
@@ -69,8 +70,11 @@ beforeEach(() => {
   });
   vi.mocked(post).mockImplementation(async (url, body) => {
     if (url === '/api/image/gallery/review') {
-      const review = body as { verdict: GalleryItem['human_status']; items: { path: string }[] };
-      for (const item of review.items) statuses[item.path] = review.verdict;
+      const review = body as { verdict: GalleryItem['human_status']; items: { path: string }[]; note?: string };
+      for (const item of review.items) {
+        statuses[item.path] = review.verdict;
+        if (review.note !== undefined) notes[item.path] = review.note;
+      }
       return { ok: true };
     }
     return {};
@@ -88,6 +92,162 @@ async function renderOldestUnreviewed() {
   await act(async () => { selects[3].value = 'oldest'; selects[3].dispatchEvent(new Event('change', { bubbles: true })); });
   await pause();
 }
+
+
+const noteInput = () => host.querySelector<HTMLTextAreaElement>('.gallery-detail textarea')!;
+const noteButton = (text: string) => [...host.querySelectorAll<HTMLButtonElement>('.gallery-detail button')]
+  .find(button => button.textContent?.trim() === text);
+const saveNote = () => noteButton(t('common.save'))!;
+async function editNote(value: string) {
+  const input = noteInput();
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLTextAreaElement.prototype, 'value')!.set!.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+it('keeps an oversized note and a failed save editable, then retries all 2000 Unicode characters', async () => {
+  await renderOldestUnreviewed();
+  await click(host.querySelector<HTMLButtonElement>('.gallery-open')!);
+  const limit = '🙂'.repeat(2000);
+  await editNote(limit + 'a');
+  expect(host.textContent).toContain(t('gallery.note_limit', { limit: 2000 }));
+  expect(saveNote().disabled).toBe(true);
+  expect(noteInput().value).toBe(limit + 'a');
+  expect(post).not.toHaveBeenCalled();
+  await editNote(limit);
+  vi.mocked(post).mockRejectedValueOnce(new Error('offline'));
+  await click(saveNote());
+  expect(noteInput().value).toBe(limit);
+  expect(saveNote().disabled).toBe(false);
+  await click(saveNote());
+  expect(notes[items[0].path]).toBe(limit);
+  expect(saveNote()).toBeUndefined();
+});
+
+it('saves the reason together with edited text and keeps both after another save and reopening', async () => {
+  await renderOldestUnreviewed();
+  await click(host.querySelector<HTMLButtonElement>('.gallery-open')!);
+  const fail = [...host.querySelectorAll<HTMLButtonElement>('.gallery-detail button')]
+    .find(button => button.textContent?.trim().startsWith(t('gallery.human.fail')))!;
+  await click(fail);
+  const reason = t('gallery.reason.hands');
+  await editNote('draft');
+  await click(noteButton(reason)!);
+  const merged = 'draft, ' + reason;
+  expect(noteInput().value).toBe(merged);
+  expect(notes[items[0].path]).toBe(merged);
+  expect(noteButton(reason)!.disabled).toBe(true);
+  await editNote(merged + ', more');
+  await click(saveNote());
+  await click(host.querySelector<HTMLButtonElement>('.gallery-detail .ghost')!);
+  const filter = host.querySelectorAll<HTMLSelectElement>('.gallery-toolbar select')[1];
+  await act(async () => { filter.value = ''; filter.dispatchEvent(new Event('change', { bubbles: true })); });
+  await pause();
+  await click(host.querySelector<HTMLButtonElement>('.gallery-open')!);
+  expect(noteInput().value).toBe(merged + ', more');
+});
+
+it.each([false, true])('keeps newer input when a save resolves late (navigate: %s)', async navigate => {
+  await renderOldestUnreviewed();
+  await click(host.querySelector<HTMLButtonElement>('.gallery-open')!);
+  await editNote('submitted');
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const persist = vi.mocked(post).getMockImplementation()!;
+  vi.mocked(post).mockImplementationOnce(async (url, body) => {
+    await pending;
+    return persist(url, body);
+  });
+  await click(saveNote());
+  if (navigate) await click(nav('next'));
+  await editNote('later edit');
+  await act(async () => release());
+  await pause();
+  expect(currentPath()).toBe(items[navigate ? 1 : 0].path);
+  expect(noteInput().value).toBe('later edit');
+  expect(saveNote().disabled).toBe(false);
+  expect(notes[items[0].path]).toBe('submitted');
+});
+
+it('keeps oversized and failed drafts per path after navigating and closing the dialog', async () => {
+  await renderOldestUnreviewed();
+  await click(host.querySelector<HTMLButtonElement>('.gallery-open')!);
+  await editNote('a'.repeat(2001));
+  await click(nav('next'));
+  expect(noteInput().value).toBe('note 1');
+  await editNote('failed note');
+  vi.mocked(post).mockRejectedValueOnce(new Error('offline'));
+  await click(saveNote());
+  await click(host.querySelector<HTMLButtonElement>('.gallery-detail .ghost')!);
+  expect(host.querySelectorAll('.gallery-caption .badge')).toHaveLength(2);
+  await click(host.querySelector<HTMLButtonElement>('.gallery-open')!);
+  expect(noteInput().value).toBe('a'.repeat(2001));
+  expect(saveNote().disabled).toBe(true);
+  await click(nav('next'));
+  expect(noteInput().value).toBe('failed note');
+  await click(saveNote());
+  expect(notes[items[1].path]).toBe('failed note');
+  expect(host.querySelectorAll('.gallery-caption .badge')).toHaveLength(1);
+});
+
+it('retains edits made after submission if the dialog closes before the delayed response', async () => {
+  await renderOldestUnreviewed();
+  await click(host.querySelector<HTMLButtonElement>('.gallery-open')!);
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  const persist = vi.mocked(post).getMockImplementation()!;
+  vi.mocked(post).mockImplementationOnce(async (url, body) => {
+    await pending;
+    return persist(url, body);
+  });
+  await editNote('sent');
+  await click(saveNote());
+  await editNote('typed while saving');
+  await click(host.querySelector<HTMLButtonElement>('.gallery-detail .ghost')!);
+  await act(async () => release());
+  await pause();
+  await click(host.querySelector<HTMLButtonElement>('.gallery-open')!);
+  expect(notes[items[0].path]).toBe('sent');
+  expect(noteInput().value).toBe('typed while saving');
+  expect(saveNote().disabled).toBe(false);
+});
+
+it('requires the detail note before saving a reason and supports retry after a delayed read fails', async () => {
+  await renderOldestUnreviewed();
+  const filter = host.querySelectorAll<HTMLSelectElement>('.gallery-toolbar select')[1];
+  statuses[items[0].path] = 'fail';
+  await act(async () => { filter.value = 'fail'; filter.dispatchEvent(new Event('change', { bubbles: true })); });
+  await pause();
+  const read = vi.mocked(get).getMockImplementation()!;
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  let unavailable = true;
+  vi.mocked(get).mockImplementation(async url => {
+    if (url.startsWith('/api/image/gallery/detail?') && unavailable) {
+      await pending;
+      throw new Error('offline');
+    }
+    return read(url);
+  });
+  await click(host.querySelector<HTMLButtonElement>('.gallery-open')!);
+  const reason = t('gallery.reason.face');
+  expect(noteInput().disabled).toBe(true);
+  expect(noteButton(reason)!.disabled).toBe(true);
+  await act(async () => release());
+  await pause();
+  expect(host.textContent).toContain(t('gallery.note_load_failed'));
+  expect(noteButton(reason)!.disabled).toBe(true);
+  expect(post).not.toHaveBeenCalled();
+  notes[items[0].path] = 'latest note';
+  unavailable = false;
+  await click(noteButton(t('common.retry'))!);
+  expect(noteInput().value).toBe('latest note');
+  await click(noteButton(reason)!);
+  expect(notes[items[0].path]).toBe('latest note, ' + reason);
+  await click(noteButton(t('gallery.reason.hands'))!);
+  expect(notes[items[0].path]).toBe('latest note, ' + reason + ', ' + t('gallery.reason.hands'));
+});
 
 it('navigates both ways across 60/61 boundaries and keeps the current image after filtering it out', async () => {
   await renderOldestUnreviewed();

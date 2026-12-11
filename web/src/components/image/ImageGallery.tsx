@@ -8,6 +8,7 @@ import { loraLabel } from '../../lib/loraLabel';
 import { t, tm, msgText } from '../../i18n';
 import { SERVICE_NAMES } from './serviceSettings';
 import { useToast } from '../Toasts';
+import { useUnsaved } from '../Unsaved';
 import { sendToLab } from './ImageLab';
 import { DeploymentExport } from './DeploymentExport';
 import { DeployUpload } from './DeployUpload';
@@ -130,6 +131,7 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
   const [snapshot, setSnapshot] = useState('');
   const [selected, setSelected] = useState<Set<string>>(new Set());
   const [active, setActive] = useState<ActiveImage | null>(null);
+  const { drafts, editorFor } = useNoteDrafts();
   const activeRef = useRef<ActiveImage | null>(null);
   const navigationEpoch = useRef(0);
   const navigationPending = useRef(false);
@@ -341,11 +343,16 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
   const review = useCallback(
     async (paths: string[], verdict: string, note?: string) => {
       try {
-        const result = await post('/api/image/gallery/review', {
+        const result = await post<{ updated: number }>('/api/image/gallery/review', {
           verdict,
           items: paths.map((path) => ({ path })),
           ...(note !== undefined ? { note } : {}),
         });
+        if (note !== undefined) {
+          for (const path of paths) {
+            qc.setQueryData<GalleryDetail>(['gallery-detail', path], current => current && { ...current, note });
+          }
+        }
         reload();
         return result;
       } catch (err) {
@@ -599,6 +606,7 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
                 }}>
                   <img src={item.thumbnail_url} alt="" loading="lazy" />
                   <span className="gallery-caption" title={item.path}>
+                    {drafts.has(item.path) && <span className="badge">{t('gallery.note_draft')}</span>}
                     {item.kind === 'image'
                       ? `${characterName(item.work_id, item.character_id)} · ${item.expression_name || item.expression_id}`
                       : item.filename}
@@ -642,6 +650,7 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
       {active && (
         <Detail
           item={active.item}
+          noteEditor={editorFor(active.item.path)}
           hasPrev={active.anchorIndex > 0}
           hasNext={active.anchorIndex + (active.included ? 1 : 0) < active.total}
           moving={navigating}
@@ -663,8 +672,91 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
   );
 }
 
+const NOTE_LIMIT = 2000;
+
+type NoteDraft = { value: string; saving: boolean };
+type NoteEditor = {
+  draft?: NoteDraft;
+  update: (change: (current?: NoteDraft) => NoteDraft | undefined) => void;
+};
+
+// Drafts belong to the gallery tab. Each pending save updates only its original path.
+function useNoteDrafts() {
+  const [drafts, setDrafts] = useState(() => new Map<string, NoteDraft>());
+  useUnsaved('gallery-notes', drafts.size > 0);
+  const editorFor = (path: string): NoteEditor => ({
+    draft: drafts.get(path),
+    update: change => setDrafts(current => {
+      const next = new Map(current);
+      const draft = change(current.get(path));
+      if (draft) next.set(path, draft);
+      else next.delete(path);
+      return next;
+    }),
+  });
+  return { drafts, editorFor };
+}
+
+function ReviewNote({ note, failed, ready, editor, save }: {
+  note: string;
+  failed: boolean;
+  ready: boolean;
+  editor: NoteEditor;
+  save: (value: string) => Promise<unknown>;
+}) {
+  const { draft, update } = editor;
+  const saving = !!draft?.saving;
+  const value = draft?.value ?? note;
+  // The server counts Unicode code points, including each supplementary character once.
+  const tooLong = Array.from(value).length > NOTE_LIMIT;
+
+  async function submit(next: string) {
+    if (saving || !ready) return;
+    const valid = Array.from(next).length <= NOTE_LIMIT;
+    update(() => ({ value: next, saving: valid }));
+    if (!valid) return;
+    let saved = false;
+    try {
+      saved = !!(await save(next));
+    } finally {
+      update(current => current && current.value !== (saved ? next : note)
+        ? { ...current, saving: false } : undefined);
+    }
+  }
+
+  return <>
+    {failed && (
+      <div className="row" style={{ flexWrap: 'wrap', gap: 4 }}>
+        <span className="muted">{t('gallery.fail_reason')}</span>
+        {REASONS.map((reason) => {
+          const label = t(`gallery.reason.${reason}`);
+          const included = value.split(',').some(part => part.trim() === label);
+          return <button key={reason} className="chip" disabled={!ready || saving || included}
+            onClick={() => submit([value, label].filter(Boolean).join(', '))}>{label}</button>;
+        })}
+      </div>
+    )}
+    <div className="col" style={{ gap: 2 }}>
+      <label className="col" style={{ gap: 2 }}>
+        <span className="muted">{t('gallery.note')}</span>
+        <textarea rows={2} value={value} disabled={!ready} aria-invalid={tooLong} onChange={e => {
+          const next = e.target.value;
+          update(current => next === note && !current?.saving ? undefined : { value: next, saving: !!current?.saving });
+        }} />
+      </label>
+      {tooLong && <span className="warn-text small" role="alert">{t('gallery.note_limit', { limit: NOTE_LIMIT })}</span>}
+      {(saving || value !== note) && (
+        <button style={{ alignSelf: 'flex-start' }} disabled={!ready || saving || tooLong} onClick={() => submit(value)}>
+          {t(saving ? 'common.saving' : 'common.save')}
+        </button>
+      )}
+    </div>
+  </>;
+}
+
 function Detail({
   item,
+  noteEditor,
   hasPrev,
   hasNext,
   moving,
@@ -679,13 +771,14 @@ function Detail({
   remove,
 }: {
   item: GalleryItem;
+  noteEditor: NoteEditor;
   hasPrev: boolean;
   hasNext: boolean;
   moving: boolean;
   position: string;
   move: (step: number) => void;
   close: () => void;
-  review: (paths: string[], verdict: string, note?: string) => Promise<any>;
+  review: (paths: string[], verdict: string, note?: string) => Promise<unknown>;
   regenerate: (paths: string[]) => void;
   openLab: () => void;
   openTools: () => void;
@@ -698,11 +791,9 @@ function Detail({
     queryKey: ['gallery-detail', item.path],
     queryFn: () => get(`/api/image/gallery/detail?path=${q(item.path)}`),
   });
-  const [note, setNote] = useState<string | null>(null);
   const record = detail.data?.record;
   const data = detail.data ?? item;
 
-  useEffect(() => setNote(null), [item.path]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (['TEXTAREA', 'INPUT'].includes((e.target as HTMLElement)?.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -794,33 +885,13 @@ function Detail({
               <div className="faint small">{t('gallery.vlm_note')}</div>
             </div>
           )}
-          {data.human_status === 'fail' && (
-            <div className="row" style={{ flexWrap: 'wrap', gap: 4 }}>
-              <span className="muted">{t('gallery.fail_reason')}</span>
-              {REASONS.map((r) => (
-                <button
-                  key={r}
-                  className="chip"
-                  onClick={() => {
-                    const current = note ?? data.note ?? '';
-                    const label = t(`gallery.reason.${r}`);
-                    review([item.path], 'fail', current.includes(label) ? current : [current, label].filter(Boolean).join(', '));
-                  }}
-                >
-                  {t(`gallery.reason.${r}`)}
-                </button>
-              ))}
-            </div>
-          )}
-          <label className="col" style={{ gap: 2 }}>
-            <span className="muted">{t('gallery.note')}</span>
-            <textarea rows={2} value={note ?? data.note ?? ''} onChange={(e) => setNote(e.target.value)} />
-            {note !== null && note !== (data.note ?? '') && (
-              <button style={{ alignSelf: 'flex-start' }} onClick={() => review([item.path], data.human_status, note).then(() => setNote(null))}>
-                {t('common.save')}
-              </button>
-            )}
-          </label>
+          {detail.isPending && <span className="faint small" role="status">{t('common.loading')}</span>}
+          {detail.isError && <div className="row" role="alert">
+            <span className="warn-text small">{t('gallery.note_load_failed')}</span>
+            <button type="button" disabled={detail.isFetching} onClick={() => void detail.refetch()}>{t('common.retry')}</button>
+          </div>}
+          <ReviewNote key={item.path} editor={noteEditor} ready={detail.isSuccess} note={data.note ?? ''} failed={data.human_status === 'fail'}
+            save={value => review([item.path], data.human_status, value)} />
           {!item.has_record && <div className="faint">{t('gallery.no_record')}</div>}
           {record && (
             <>
