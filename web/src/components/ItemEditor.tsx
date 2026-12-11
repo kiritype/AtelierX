@@ -92,6 +92,12 @@ export default function ItemEditor({
   const [hasConflict, setHasConflict] = useState(false);
   const [comparing, setComparing] = useState(false);
   const saving = useRef(false);
+  // Even an edit followed by Undo changes the history a pending reload would erase.
+  const reloadVersion = useRef(0);
+  function markEdited() {
+    reloadVersion.current += 1;
+    setDirty(true);
+  }
   const [saveCycle, setSaveCycle] = useState(0);
   const latestEdit = useRef({ body, meta });
   latestEdit.current = { body, meta };
@@ -206,6 +212,7 @@ export default function ItemEditor({
     }
     if (!dirty) return true;
     saving.current = true;
+    reloadVersion.current += 1;
     try {
       const metaChanges = resolution?.metaChanges ?? { ...meta };
       if (!resolution && !metaChanges.id && kind !== 'note' && suggest.data?.id) metaChanges.id = suggest.data.id;
@@ -262,7 +269,9 @@ export default function ItemEditor({
   // the query may already hold that answer, in which case the effect above would not run again.
   async function reload() {
     if (dirty && !confirm(t('editor.reload_confirm'))) return;
+    const version = ++reloadVersion.current;
     const result = await item.refetch();
+    if (version !== reloadVersion.current || saving.current) return;
     if (!result.data || result.isError) {
       setError(t('editor.reload_failed'));
       return;
@@ -284,7 +293,7 @@ export default function ItemEditor({
       setImageDirty(false);
     }
     setMeta((m) => ({ ...m, [key]: value }));
-    setDirty(true);
+    markEdited();
   };
 
   async function changeKind(next: Kind) {
@@ -422,7 +431,7 @@ export default function ItemEditor({
             language={kind === 'jsx' ? 'jsx' : 'markdown'}
             onChange={(value) => {
               setBody(value);
-              setDirty(true);
+              markEdited();
             }}
             onAttach={(selection) =>
               window.dispatchEvent(new CustomEvent('atelierx:agent-attach', { detail: { path, ...selection } }))

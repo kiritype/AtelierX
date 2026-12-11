@@ -118,6 +118,41 @@ it('continues autosave in preview and starts fresh history for a new disk versio
   expect(registry.dirty(main.path)).toBe(false);
 });
 
+it.each(['body', 'metadata', 'edit and undo'])('protects the draft and history across a delayed reload (%s)', async (change) => {
+  vi.mocked(put).mockRejectedValueOnce(new Error('failed'));
+  vi.stubGlobal('confirm', () => true);
+  await edit();
+  await act(async () => { expect(await registry.save(main.path)).toBe(false); });
+  let finishRead!: (item: Item) => void;
+  vi.mocked(get).mockImplementationOnce(() => new Promise<Item>((resolve) => { finishRead = resolve; }));
+  const reload = [...host.querySelectorAll<HTMLButtonElement>('.banner button')].find((b) => b.textContent === t('editor.reload'))!;
+  await act(async () => reload.click());
+  const editor = current();
+  const id = () => host.querySelector<HTMLInputElement>('section:not([hidden]) .meta-bar input')!;
+  await act(async () => {
+    if (change === 'metadata') {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(id(), 'M002');
+      id().dispatchEvent(new Event('input', { bubbles: true }));
+    } else {
+      editor.dispatch({ changes: { from: editor.state.doc.length, insert: '추가 편집' } });
+      if (change === 'edit and undo') expect(undo(editor)).toBe(true);
+    }
+  });
+  const before = editor.state;
+  await act(async () => {
+    finishRead({ ...main, hash: 'different', body: '바뀐 디스크 원고' });
+    await new Promise((resolve) => setTimeout(resolve, 10));
+  });
+  expect(current() === editor).toBe(true);
+  expect(current().state.doc.toString()).toBe('수정 ' + main.body + (change === 'body' ? '추가 편집' : ''));
+  expect(id().value).toBe(change === 'metadata' ? 'M002' : 'M001');
+  expect(undoDepth(current().state)).toBe(undoDepth(before));
+  expect(redoDepth(current().state)).toBe(redoDepth(before));
+  expect(registry.dirty(main.path)).toBe(true);
+  await act(async () => { await registry.save(main.path); });
+  expect(put).toHaveBeenLastCalledWith(expect.any(String), expect.objectContaining({ base_hash: main.hash }));
+});
+
 it('clears undo and redo when the user reloads the original disk version after a failed save', async () => {
   vi.mocked(put).mockRejectedValueOnce(new Error('failed'));
   vi.stubGlobal('confirm', () => true);
