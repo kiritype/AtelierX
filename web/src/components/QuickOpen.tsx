@@ -30,6 +30,7 @@ export default function QuickOpen({ workId, onClose, onOpen }: { workId: string;
           value={query}
           onChange={(e) => (setQuery(e.target.value), setIndex(0))}
           onKeyDown={(e) => {
+            if (e.nativeEvent.isComposing) return;
             if (e.key === 'Escape') onClose();
             if (e.key === 'ArrowDown') setIndex((i) => Math.min(i + 1, items.length - 1));
             if (e.key === 'ArrowUp') setIndex((i) => Math.max(i - 1, 0));
