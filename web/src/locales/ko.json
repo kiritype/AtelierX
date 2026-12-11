@@ -818,6 +818,8 @@
   "gen.composition_auto": "장면에 맞춘 구도·배경(기본)",
   "gen.outfit_hidden": "의상 없음 (구도·배경: {name})",
   "gen.count": "조합마다 장수",
+  "gen.count_range": "조합마다 만들 장수를 1~50 사이의 정수로 입력하세요.",
+  "gen.fixed_seed_warning": "고정 시드로 같은 조합을 여러 장 만들면 결과가 반복될 수 있습니다. 무작위 시드는 -1입니다.",
   "gen.default": "기본값",
   "gen.enqueue": "대기열에 넣기",
   "gen.expressions": "장면 프리셋",

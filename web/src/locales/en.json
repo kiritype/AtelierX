@@ -751,6 +751,8 @@
   "gen.composition_auto": "Scene composition and background (default)",
   "gen.outfit_hidden": "No outfit (composition: {name})",
   "gen.count": "Images per combination",
+  "gen.count_range": "Enter a whole number from 1 to 50 for images per combination.",
+  "gen.fixed_seed_warning": "A fixed seed can repeat the same image within each combination. Set the seed to -1 for random results.",
   "gen.default": "Default",
   "gen.enqueue": "Queue",
   "gen.expressions": "Scene presets",
