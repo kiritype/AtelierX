@@ -2826,6 +2826,8 @@
   "server.library.kind.outfits": "공용 의상 부위",
   "editor.menu.cut": "잘라내기",
   "editor.menu.copy": "복사",
+  "editor.menu.clipboard_failed": "클립보드에 복사하지 못했습니다. 원문은 그대로 두었습니다.",
+  "editor.menu.copied_only": "편집 중인 내용이나 선택이 바뀌어 복사만 했습니다.",
   "editor.menu.attach": "에이전트에 첨부",
   "image.range.menu": "이미지 프롬프트로",
   "image.range.new_outfit": "새 의상…",
