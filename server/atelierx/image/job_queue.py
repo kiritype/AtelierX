@@ -52,6 +52,21 @@ RETRY_KEYS = (
 )
 
 
+def _public_job(job):
+    # Queue rows need a source label, not the generation request or the prompt copied into a single's title.
+    row = {k: v for k, v in job.items() if k not in ('snapshot', 'workflow', 'post_source', 'post_options')}
+    if job.get('kind') == 'single':
+        row.pop('title', None)
+        snapshot = job.get('snapshot') or {}
+        row['is_reference'] = 'reference' in snapshot
+        batch = snapshot.get('reference_batch') or {}
+        if row['is_reference'] and batch.get('expression_name'):
+            row['expression_name'] = batch['expression_name']
+    if job.get('lab_sweep') == 'artist':
+        row.pop('lab_variant', None)
+    return row
+
+
 class JobQueue:
     def __init__(self, path, lock):
         self.path = path
@@ -119,11 +134,7 @@ class JobQueue:
             return {
                 'paused': self.paused,
                 'gpu': gpu_status,
-                'jobs': [
-                    {k: v for k, v in j.items() if k not in ('snapshot', 'workflow')}
-                    for i, j in enumerate(self.jobs)
-                    if i not in hidden
-                ],
+                'jobs': [_public_job(j) for i, j in enumerate(self.jobs) if i not in hidden],
             }
 
     # --- changing ----------------------------------------------------------------------------------------------------
