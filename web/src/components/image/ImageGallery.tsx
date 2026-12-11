@@ -95,6 +95,7 @@ type Scope = {
   folder?: string;
 };
 
+const REGENERATE_LIMIT = 200;
 const HUMAN_MARK: Record<string, string> = {
   pass: '✓',
   fail: '✗',
@@ -557,7 +558,12 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
               <button onClick={() => review(chosen, 'pass')}>{t('gallery.pass')}</button>
               <button onClick={() => review(chosen, 'fail')}>{t('gallery.fail')}</button>
               <button onClick={() => review(chosen, 'unreviewed')}>{t('gallery.unreview')}</button>
-              <button onClick={() => regenerate(chosen.slice(0, 200))}>{t('gallery.regenerate')}</button>
+              <button disabled={chosen.length > REGENERATE_LIMIT} onClick={() => regenerate(chosen)}>{t('gallery.regenerate')}</button>
+              {chosen.length > REGENERATE_LIMIT && (
+                <span className="warn-text small" role="status">
+                  {t('gallery.regenerate_limit', { n: chosen.length, limit: REGENERATE_LIMIT })}
+                </span>
+              )}
               {openReference && referencePath && (
                 <button type="button" onClick={() => openReference(referencePath)}>{t('reference.use_selected')}</button>
               )}
