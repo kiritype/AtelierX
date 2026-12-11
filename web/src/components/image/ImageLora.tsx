@@ -74,7 +74,7 @@ export default function ImageLora({ workId, openLab, initialCharacterId, initial
         <div className="section-title">{t('gen.characters')}</div>
         {list.length === 0 && <div className="faint small">{t('lora.no_characters')}</div>}
         {list.map((d) => (
-          <button key={d.id} className={`tree-link ${d.id === characterId ? 'on' : ''}`} onClick={() => setCharacterId(d.id)}>
+          <button key={d.id} className="tree-link" aria-current={d.id === characterId ? 'location' : undefined} onClick={() => setCharacterId(d.id)}>
             {d.name} <span className="faint">{d.id}</span>
           </button>
         ))}
@@ -86,7 +86,7 @@ export default function ImageLora({ workId, openLab, initialCharacterId, initial
           <>
             <div className="seg" style={{ alignSelf: 'flex-start' }}>
               {(['dataset', 'train', 'models'] as const).map((k) => (
-                <button key={k} className={tab === k ? 'on' : ''} onClick={() => setTab(k)}>
+                <button key={k} aria-pressed={tab === k} onClick={() => setTab(k)}>
                   {t(`lora.tab.${k}`)}
                   {k === 'train' && overview.data?.runs.some((r) => unfinished(r.status)) ? ' ●' : ''}
                 </button>

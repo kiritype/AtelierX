@@ -135,7 +135,7 @@ export default function ImageQueue() {
       </div>
       <div className="seg" style={{ alignSelf: 'flex-start' }}>
         {(['all', 'active', 'done'] as const).map((s) => (
-          <button key={s} className={show === s ? 'on' : ''} onClick={() => setShow(s)}>
+          <button key={s} aria-pressed={show === s} onClick={() => setShow(s)}>
             {t(`queue.show.${s}`)}
           </button>
         ))}

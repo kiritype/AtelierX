@@ -481,6 +481,7 @@ export default function ImageTools({ openLab, openSettings, active = true }: { o
                     <button
                       key={key}
                       className={`${tab === key ? 'on' : ''} ${blocked(key) ? 'unavailable' : ''}`}
+                      aria-pressed={tab === key}
                       title={blocked(key) ? t(`tools.notice.${infoOf(key)?.reason === 'nodes' ? 'nodes' : 'offline'}.title`) : undefined}
                       onClick={() => switchTab(key)}
                     >
@@ -578,7 +579,7 @@ function Detail({
             <div className="row">
               <div className="seg">
                 {(['side', 'slider'] as const).map((v) => (
-                  <button key={v} className={view === v ? 'on' : ''} onClick={() => setView(v)}>
+                  <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>
                     {t(`lab.view.${v}`)}
                   </button>
                 ))}
