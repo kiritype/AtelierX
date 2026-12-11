@@ -177,6 +177,44 @@ it('updates expression visibility and requests when the ComfyUI model family cha
   await expectRequest(['moss']);
 });
 
+it('summarizes only the board combinations in the preview and submission, then restores manual picks', async () => {
+  await render();
+  const expectSummary = (chars: number, outfits: number, exprs: number, total: number) => {
+    expect(host.querySelector('footer')!.textContent).toContain(t('gen.bar_summary', { chars, outfits, exprs }));
+    expectTotal(total);
+  };
+  const board = [
+    target('shared'), target('anima'),
+    { ...target('shared'), character_id: 'c2' },
+    { ...target('anima'), character_id: 'c2', outfit_id: 'o2' },
+    { ...target('nai'), character_id: 'c3' },
+  ];
+  await act(async () => sendToGenerate(board));
+  expectSummary(2, 3, 2, 4);
+  expect(host.textContent).toContain(t('gen.handed_expressions_excluded', { n: 1 }));
+  await click(button(t('gen.preview')));
+  expect(post).toHaveBeenLastCalledWith('/api/works/work/image/compose', expect.objectContaining({ targets: board.slice(0, 4) }));
+  await click(button(t('gen.handed_clear')));
+  expectSummary(0, 0, 0, 0);
+  await click(host.querySelector<HTMLInputElement>(`input[aria-label="${t('gen.table.all')}"]`)!);
+  await click(box('Shared smile'));
+  expectSummary(1, 1, 1, 1);
+  await act(async () => sendToGenerate(board));
+  expectSummary(2, 3, 2, 4);
+  await click(button('SDXL·IL'));
+  expectSummary(2, 2, 1, 2);
+  expect(host.textContent).toContain(t('gen.handed_expressions_excluded', { n: 3 }));
+  await click(button('NovelAI'));
+  expectSummary(3, 3, 2, 3);
+  expect(host.textContent).toContain(t('gen.handed_expressions_excluded', { n: 2 }));
+  const targets = [board[0], board[2], board[4]];
+  await click(button(t('gen.preview')));
+  expect(post).toHaveBeenLastCalledWith('/api/works/work/image/compose', expect.objectContaining({ targets }));
+  await click(button(t('gen.enqueue')));
+  expect(post).toHaveBeenLastCalledWith('/api/works/work/image/jobs', expect.objectContaining({ targets, count: 1 }));
+  expectSummary(1, 1, 1, 1);
+});
+
 it('filters board combinations after library loading and after a preset changes the service', async () => {
   qc.removeQueries({ queryKey: ['image-lib', 'expressions', 'work'] });
   let resolveExpressions!: (value: typeof expressions) => void;

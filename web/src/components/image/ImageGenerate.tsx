@@ -76,6 +76,23 @@ function takeHanded(): Target[] | null {
   }
 }
 
+// A board selection can be sparse. Count an outfit once per character across all of its scenes.
+function boardSummary(targets: Target[]) {
+  const outfits = new Map<string, Set<string>>();
+  const scenes = new Set<string>();
+  for (const { character_id, outfit_id, expression_id } of targets) {
+    const selected = outfits.get(character_id) ?? new Set<string>();
+    selected.add(outfit_id);
+    outfits.set(character_id, selected);
+    scenes.add(expression_id);
+  }
+  return {
+    chars: outfits.size,
+    outfits: [...outfits.values()].reduce((sum, selected) => sum + selected.size, 0),
+    exprs: scenes.size,
+  };
+}
+
 // Above this many images the generate screen asks before queueing (#209).
 const LARGE_REQUEST = 500;
 
@@ -174,6 +191,11 @@ export default function ImageGenerate({ workId, openQueue, openItem, openSetting
       ),
     [chars, chosenExpressions, handed, availableExpressionIds],
   );
+  const summary = useMemo(() => handed ? boardSummary(targets) : {
+    chars: Object.keys(chars).length,
+    outfits: Object.values(chars).reduce((sum, selected) => sum + selected.length, 0),
+    exprs: chosenExpressions.length,
+  }, [handed, targets, chars, chosenExpressions]);
   const single = targets.length === 1;
   const options = () => ({
     targets,
@@ -437,7 +459,7 @@ export default function ImageGenerate({ workId, openQueue, openItem, openSetting
         </label>
         <div className="generation-summary grow">
           <span>
-            {t('gen.bar_summary', { chars: Object.keys(chars).length, outfits: Object.values(chars).reduce((n, l) => n + l.length, 0), exprs: chosenExpressions.length })}{' '}
+            {t('gen.bar_summary', summary)}{' '}
             <strong>{t('gen.bar_total', { targets: targets.length.toLocaleString(), count, n: (targets.length * count).toLocaleString() })}</strong>
             {internet && services.data && (services.data.max_images_per_run ? ` · ${t('gen.limit', { limit: services.data.max_images_per_run })}` : ` · ${t('gen.no_limit')}`)}
           </span>
