@@ -142,7 +142,7 @@ export default function ModelGet({ openSettings, handed }: { openSettings?: (sec
                   .join(' · ')}
               </div>
             )}
-            <table className="gen-table small">
+            <table className="metadata-table small">
               <tbody>
                 {version.files.map((f) => (
                   <tr key={f.id}>
