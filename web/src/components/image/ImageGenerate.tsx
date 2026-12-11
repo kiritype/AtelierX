@@ -333,7 +333,7 @@ export default function ImageGenerate({ workId, openQueue, openItem, openSetting
         {reviewSettings.data?.enabled && <RunLlmSelector task="image_review" value={reviewLlm} onChange={setReviewLlm} />}
       </div>
       <div className="image-gen-pick pad col">
-        <div className="col" hidden={!!handed}>
+        {!handed && <div className="col">
         <div className="section-title">{t('gen.expressions')}</div>
         <p className="faint small">{t('gen.expressions_target_hint')}</p>
         <SceneFolderSelect folders={folders.data ?? []} items={scenes} value={sceneFolder} onChange={setSceneFolder} />
@@ -354,7 +354,7 @@ export default function ImageGenerate({ workId, openQueue, openItem, openSetting
             </label>
           ))}
         </div>
-        </div>
+        </div>}
         {!mossActive && <><div className="section-title">{t('gen.extras')}</div>
         <ShotResolution service={service} value={internet ? serviceSettings[service] ?? {} : settings}>
           {size => <ShotPicker batch value={shotChoice} rules={rules.data} compositions={compositions.data} target={target} {...size} onChange={value => {
