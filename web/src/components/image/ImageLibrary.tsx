@@ -198,7 +198,7 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
   }, [request, items.data]);
 
   async function save() {
-    if (!draft || (isScene && !draft.name.trim()) || (draft.moss_layout && mossInvalid)) return;
+    if (!draft || waitingForLinked || (isScene && !draft.name.trim()) || (draft.moss_layout && mossInvalid)) return;
     const sent = draft;
     const sentSelection = selected;
     const { id, scope, ...item } = sent;
@@ -262,7 +262,8 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
   }
 
   const linked = isScene && draft ? legacySceneComposition(draft, compositions.data) : undefined;
-  const waitingForLinked = Boolean(isScene && draft?.composition && compositions.isPending);
+  const loadingLinked = compositions.isPending || compositions.isFetching;
+  const waitingForLinked = Boolean(isScene && draft?.composition && (loadingLinked || compositions.isError || !linked));
   const tags = draft && scenePrompt(draft, linked);
   const visibility = draft && {
     hide_outfit: draft.hide_outfit ?? linked?.hide_outfit,
@@ -270,12 +271,12 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
   };
 
   function updateTags(changes: Partial<Pick<Item, 'prompt' | 'negative'>>) {
-    if (!draft) return;
+    if (!draft || waitingForLinked) return;
     setDraft({ ...draft, ...(isScene ? { ...visibility, ...tags, composition: undefined } : {}), ...changes });
   }
 
   function duplicate() {
-    if (!draft) return;
+    if (!draft || waitingForLinked) return;
     const name = t('scene.copy_name', { name: sceneName(draft.name) });
     const id = crypto.randomUUID();
     setConflict(null);
@@ -414,7 +415,17 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
             workId={workId}
             file={importing}
             onClose={() => setImporting(null)}
-            onDone={(written, result) => {
+            onDone={(written, result, scope) => {
+              if (isScene && written.length) {
+                // A shared scene can install a composition. Discard even an initial fetch started before import.
+                const queryKey = scope === 'global' ? ['image-lib', 'compositions'] : ['image-lib', 'compositions', workId];
+                void qc.cancelQueries({ queryKey });
+                void qc.invalidateQueries({ queryKey });
+                if (draft && !dirty && written.includes(draft.id)) {
+                  const updated = (result as Record<string, Item>)[draft.id];
+                  if (updated) setDraft(current => current === draft ? { ...updated, scope: updated.scope ?? 'global' } : current);
+                }
+              }
               qc.setQueryData(key, result);
               setImporting(null);
               toast({ text: t('lib.share.imported', { n: written.length }) });
@@ -468,6 +479,12 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
                 <option value="global">{t('lib.scope.global')}</option>
               </select>
             </div>
+            {waitingForLinked && (loadingLinked
+              ? <p role="status">{t('scene.loading_composition')}</p>
+              : <div role="alert" className="warn-text small">
+                {t(compositions.isError ? 'scene.composition_load_failed' : 'scene.composition_missing')}{' '}
+                <button type="button" onClick={() => void compositions.refetch()}>{t('common.retry')}</button>
+              </div>)}
             {overridingGlobal && <span className="faint small">{t('lib.scope_override_hint')}</span>}
             {movingToGlobal && <span className="faint small">{t('lib.scope_move_hint')}</span>}
             <label className="col" style={{ gap: 2 }}>
@@ -507,7 +524,7 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
               <div className="col" style={{ gap: 2 }}>
                 <span className="muted">{t('lib.suggest_slots')}</span>
                 <label className="row" style={{ gap: 4 }} title={t('lib.hide_outfit_hint')}>
-                  <input type="checkbox" checked={!!visibility?.hide_outfit} onChange={(e) => setDraft({ ...draft, hide_outfit: e.target.checked })} />
+                  <input type="checkbox" disabled={waitingForLinked} checked={!!visibility?.hide_outfit} onChange={(e) => setDraft({ ...draft, hide_outfit: e.target.checked })} />
                   {t('lib.hide_outfit')}
                 </label>
                 {visibility?.hide_outfit && <span className="faint small">{t('lib.hide_outfit_hint')}</span>}
@@ -516,7 +533,7 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
                     <label key={slot.id} className="row" style={{ gap: 4 }}>
                       <input
                         type="checkbox"
-                        disabled={!!visibility?.hide_outfit}
+                        disabled={waitingForLinked || !!visibility?.hide_outfit}
                         checked={(visibility?.suggest_slots ?? []).includes(slot.id)}
                         onChange={(e) =>
                           setDraft({
@@ -586,7 +603,7 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
               {conflict === draft.id && (
                 <button onClick={reloadConflict}>{t('lib.reload_conflict')}</button>
               )}
-              <button className="primary" disabled={(isScene && !draft.name.trim()) || (!!draft.moss_layout && mossInvalid)} onClick={save}>
+              <button className="primary" disabled={waitingForLinked || (isScene && !draft.name.trim()) || (!!draft.moss_layout && mossInvalid)} onClick={save}>
                 {t('common.save')}
               </button>
               {isScene && draftIsNew && <button onClick={closeEditor}>{t('common.cancel')}</button>}
