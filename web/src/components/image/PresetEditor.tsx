@@ -24,9 +24,6 @@ export type Preset = {
 };
 export const PRESET_SERVICES = ['comfyui', 'novelai', 'pixai'];
 
-export const presetTarget = (p: Pick<Preset, 'service' | 'family'>) =>
-  p.service === 'comfyui' ? (p.family === 'sdxl' ? 'SDXL·IL' : 'Anima') : (SERVICE_NAMES[p.service] ?? p.service);
-
 // ComfyUI presets carry their family in the settings too, as the generation settings form expects.
 export const opened = (p: Preset): Preset => (p.service === 'comfyui' ? { ...p, settings: { ...p.settings, family: p.family as 'anima' | 'sdxl' | 'moss' } } : p);
 

@@ -7,7 +7,8 @@ import { displayName, nameIdHint } from '../../lib/nameLabels';
 import Explorer, { type Facet } from '../explorer/Explorer';
 import { useToast } from '../Toasts';
 import { useUnsaved } from '../Unsaved';
-import PresetEditor, { blankPreset, editable, opened, presetTarget, type Preset } from './PresetEditor';
+import PresetEditor, { blankPreset, editable, opened, type Preset } from './PresetEditor';
+import { presetTarget } from './serviceSettings';
 import PresetModelsButton, { PresetModelBadge } from './PresetModels';
 import PresetImport, { readPackage, type ImportLook } from './PresetImport';
 

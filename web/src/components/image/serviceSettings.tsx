@@ -6,6 +6,13 @@ export type ServicePanelProps = { preview?: boolean; compact?: boolean; section?
 
 export const SERVICE_NAMES: Record<string, string> = { comfyui: 'ComfyUI', novelai: 'NovelAI', pixai: 'PixAI' };
 
+export function presetTarget({ service, family }: { service: string; family: string }) {
+  if (service !== 'comfyui') return SERVICE_NAMES[service] ?? service;
+  if (family === 'moss') return 'MOSS Beta';
+  if (family === 'sdxl') return 'SDXL·IL';
+  return family === 'anima' || !family ? 'Anima' : family;
+}
+
 const SERVICE_KEY = (workId: string) => `atelierx-gen-service-${workId}`;
 const SETTINGS_KEY = 'atelierx-gen-service-settings';
 

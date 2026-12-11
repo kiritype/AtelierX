@@ -3,7 +3,7 @@ import { ApiError, post } from '../../api';
 import { msgText, t, tm } from '../../i18n';
 import { useToast } from '../Toasts';
 import { Dialog } from '../ui';
-import { presetTarget } from './PresetEditor';
+import { presetTarget } from './serviceSettings';
 
 // Bringing in a style preset package (#169): each preset is shown first, with the files this PC lacks, and the person
 // chooses per preset. Nothing is written until "Bring in".

@@ -6,6 +6,7 @@ import { beforeEach, afterEach, expect, it, vi } from 'vitest';
 import { get, post, put } from '../../api';
 import { t } from '../../i18n';
 import PresetExplorer from './PresetExplorer';
+import PresetImport from './PresetImport';
 import { PRESET_HANDOFF, SINGLE_PRESET_HANDOFF } from '../../lib/presetHandoff';
 
 vi.mock('../../api', () => ({ get: vi.fn(), post: vi.fn(), put: vi.fn(), del: vi.fn(), ApiError: class extends Error {} }));
@@ -50,6 +51,33 @@ it('reports invalid seed instead of silently discarding it', async () => {
   expect(put).not.toHaveBeenCalled();
   expect(toast).toHaveBeenCalledWith({ text: t('presets.seed_invalid'), tone: 'error' });
 });
+it('distinguishes MOSS in cards, filters, comparison and the package preview', async () => {
+  const targets = ['Anima', 'MOSS Beta', 'SDXL·IL', 'NovelAI', 'PixAI'];
+  const samples = ['anima', 'moss', 'sdxl', 'novelai', 'pixai'].map((family, i) => ({
+    ...presets[0], id: 'test-' + i, name: 'Preset ' + i, family, service: i < 3 ? 'comfyui' : family,
+  }));
+  await act(async () => {
+    qc.setQueryData(['image-presets'], samples);
+    await vi.advanceTimersByTimeAsync(1);
+  });
+  const cards = () => [...host.querySelectorAll('.explorer-card .chip:first-child')].map(el => el.textContent);
+  expect(cards()).toEqual(targets);
+  const select = host.querySelector<HTMLSelectElement>('.explorer-bar select')!;
+  for (const value of ['Anima', 'MOSS Beta', '']) {
+    await act(async () => { select.value = value; select.dispatchEvent(new Event('change', { bubbles: true })); });
+    expect(cards()).toEqual(value ? [value] : targets);
+  }
+  for (const box of [...host.querySelectorAll<HTMLInputElement>('.explorer-check')].slice(0, 2)) {
+    await act(async () => box.click());
+  }
+  await act(async () => host.querySelector<HTMLButtonElement>('.explorer-bar button')!.click());
+  expect([...host.querySelectorAll('.preset-compare dl')].map(dl => dl.querySelector('dd')?.textContent)).toEqual(targets.slice(0, 2));
+  const items = samples.map(p => ({ ...p, missing: [], preview: false, exists: false }));
+  await act(async () => root.render(<PresetImport look={{ token: 'preview', checked: true, items }} onDone={() => {}} onClose={() => {}} />));
+  expect([...host.querySelectorAll('.gen-patch .chip')].map(el => el.textContent)).toEqual(targets);
+  expect(put).not.toHaveBeenCalled();
+});
+
 it('shares one concrete random seed across a preview batch', async () => {
   await act(async () => { qc.setQueryData(['image-settings', 'presets'], { preview_seed: -1 }); await vi.advanceTimersByTimeAsync(1); });
   const button = [...host.querySelectorAll('button')].find(b => b.textContent === t('presets.preview_all', { n: 2 }));
