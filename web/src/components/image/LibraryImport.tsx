@@ -38,7 +38,7 @@ export default function LibraryImport({
   workId: string;
   file: unknown;
   onClose: () => void;
-  onDone: (written: string[], items: unknown) => void;
+  onDone: (written: string[], items: unknown, scope: 'global' | 'work') => void;
 }) {
   const toast = useToast();
   // Items exported from a work go back to a work by default; anything else to the global library.
@@ -67,7 +67,7 @@ export default function LibraryImport({
         choices: body,
         revisions: Object.fromEntries(rows.map((r) => [r.id, r.revision])),
       });
-      onDone(done.written, done.items);
+      onDone(done.written, done.items, scope);
     } catch (err) {
       if (err instanceof ApiError && err.status === 409) await look.refetch();
       toast({ text: err instanceof ApiError ? tm(err.msg) : String(err), tone: 'error' });

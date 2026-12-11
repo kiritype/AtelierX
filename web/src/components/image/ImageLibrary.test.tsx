@@ -3,21 +3,20 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { ApiError, del, get, put } from '../../api';
+import { ApiError, del, get, post, put } from '../../api';
 import { t } from '../../i18n';
 import { UnsavedRegistry } from '../../lib/unsaved';
 import { TabScope } from '../Unsaved';
 import ImageLibrary from './ImageLibrary';
 
-vi.mock('../../api', async (original) => ({ ...await original<typeof import('../../api')>(), get: vi.fn(), put: vi.fn(), del: vi.fn() }));
+vi.mock('../../api', async (original) => ({ ...await original<typeof import('../../api')>(), get: vi.fn(), post: vi.fn(), put: vi.fn(), del: vi.fn() }));
 vi.mock('../TagInput', () => ({
-  default: ({ values, onChange }: { values: string[]; onChange: (tags: string[]) => void }) => (
-    <div data-tag-values={values.join(', ')}><button type="button" onClick={() => onChange([...values, 'new detail'])}>Add tag</button></div>
+  default: ({ values, onChange, disabled }: { values: string[]; onChange: (tags: string[]) => void; disabled?: boolean }) => (
+    <div data-tag-values={values.join(', ')}><button type="button" disabled={disabled} onClick={() => onChange([...values, 'new detail'])}>Add tag</button></div>
   ),
 }));
 const { pushToast } = vi.hoisted(() => ({ pushToast: vi.fn() }));
 vi.mock('../Toasts', () => ({ useToast: () => pushToast }));
-vi.mock('./LibraryImport', () => ({ default: () => null }));
 
 let host: HTMLDivElement;
 let root: Root;
@@ -397,4 +396,90 @@ it('omits rating input in the scene editor and saves new scenes without a rating
   const sent = vi.mocked(put).mock.lastCall?.[1] as { item: Record<string, unknown> };
   expect(sent.item.name).toBe('Quiet cafe');
   expect(sent.item.rating).toBeUndefined();
+});
+
+const scene = { ...initial, id: 'linked', name: 'Cafe', composition: 'cafe', prompt: ['smile'], negative: ['tears'] };
+const compositions = { cafe: { id: 'cafe', prompt: ['indoors'], negative: ['rain'], hide_outfit: true, suggest_slots: ['top'] } };
+const editorButton = (key: string) => [...host.querySelectorAll<HTMLButtonElement>('.image-lib-edit button')].find(b => b.textContent === t(key))!;
+const editorTags = () => [...host.querySelectorAll<HTMLElement>('.image-lib-edit [data-tag-values]')].map(el => el.dataset.tagValues);
+
+async function importScene(scope: 'work' | 'global', overwrite = false) {
+  const imported = { ...scene, id: overwrite ? initial.id : scene.id, scope, revision: 'import' };
+  const file = { items: { [imported.id]: imported }, dependencies: { compositions } };
+  vi.mocked(post).mockResolvedValueOnce({ items: [{ ...imported, exists: overwrite, changes: [], unknown: [] }] })
+    .mockResolvedValueOnce({ written: [imported.id], items: { one: initial, [imported.id]: imported } });
+  const input = host.querySelector<HTMLInputElement>('input[type=file]')!;
+  Object.defineProperty(input, 'files', { value: [{ text: async () => JSON.stringify(file) }], configurable: true });
+  await act(async () => { input.dispatchEvent(new Event('change', { bubbles: true })); });
+  await advance();
+  if (overwrite) {
+    const choice = host.querySelector<HTMLSelectElement>('.gen-patch select')!;
+    await act(async () => {
+      choice.value = 'overwrite';
+      choice.dispatchEvent(new Event('change', { bubbles: true }));
+    });
+  }
+  await click(t('lib.share.import_apply', { n: 1 }));
+  expect(post).toHaveBeenLastCalledWith('/api/image/library-share/expressions/import', expect.objectContaining({ scope }));
+  if (!overwrite) await click('Cafe');
+}
+
+it.each(['global', 'work'] as const)('refreshes %s composition data and keeps inherited tags and slots after editing or copying', async scope => {
+  const other = ['image-lib', 'compositions', 'another-work'];
+  qc.setQueryData(other, {});
+  let finish!: (value: typeof compositions) => void;
+  vi.mocked(get).mockImplementationOnce(() => new Promise(resolve => { finish = resolve; }));
+  await importScene(scope);
+  expect(get).toHaveBeenCalledWith('/api/image/library/compositions?work=work');
+  expect(qc.getQueryState(other)?.isInvalidated).toBe(scope === 'global');
+  expect(host.textContent).toContain(t('scene.loading_composition'));
+  for (const action of ['scene.duplicate', 'common.save']) expect(editorButton(action).disabled).toBe(true);
+  expect(host.querySelector<HTMLButtonElement>('[data-tag-values] button')!.disabled).toBe(true);
+  expect(host.querySelector<HTMLInputElement>('.image-lib-edit input[type=checkbox]')!.disabled).toBe(true);
+  await act(async () => finish(compositions));
+  await advance();
+  expect(editorTags()).toEqual(['indoors, smile', 'tears, rain']);
+  expect(host.querySelector<HTMLInputElement>('.image-lib-edit input[type=checkbox]')!.checked).toBe(true);
+  if (scope === 'global') await click(t('scene.duplicate'));
+  else await click('Add tag');
+  const prompt = scope === 'global' ? ['indoors', 'smile'] : ['indoors', 'smile', 'new detail'];
+  const savedName = name().value;
+  vi.mocked(put).mockImplementationOnce(async (url, body) => {
+    const id = url.split('/').pop()!;
+    const { item } = body as { item: typeof scene };
+    return { one: initial, [id]: { ...item, id, scope, revision: 'saved' } };
+  });
+  await click(t('common.save'));
+  const sent = vi.mocked(put).mock.lastCall![1] as { item: typeof scene };
+  expect(sent.item).toMatchObject({ prompt, negative: ['tears', 'rain'], hide_outfit: true, suggest_slots: ['top'] });
+  expect(sent.item.composition).toBeUndefined();
+  await click('Original');
+  await click(savedName);
+  expect(editorTags()).toEqual([prompt.join(', '), 'tears, rain']);
+  expect(host.querySelector<HTMLInputElement>('.image-lib-edit input[type=checkbox]')!.checked).toBe(true);
+});
+
+it('keeps a freshly overwritten scene linked through a failed lookup and a missing dependency, then retries in place', async () => {
+  vi.mocked(get).mockRejectedValueOnce(new Error('offline')).mockResolvedValueOnce({}).mockResolvedValueOnce(compositions);
+  await importScene('work', true);
+  expect(name().value).toBe('Cafe');
+  expect(host.textContent).toContain(t('scene.composition_load_failed'));
+  expect(editorButton('scene.duplicate').disabled).toBe(true);
+  await click(t('common.retry'));
+  expect(host.textContent).toContain(t('scene.composition_missing'));
+  expect(editorButton('common.save').disabled).toBe(true);
+  expect(put).not.toHaveBeenCalled();
+  await click(t('common.retry'));
+  expect(editorTags()).toEqual(['indoors, smile', 'tears, rain']);
+  expect(editorButton('scene.duplicate').disabled).toBe(false);
+});
+
+it('keeps unlinked scenes editable when loading compositions fails', async () => {
+  vi.mocked(get).mockRejectedValueOnce(new Error('offline'));
+  await act(async () => qc.invalidateQueries({ queryKey: ['image-lib', 'compositions'] }));
+  await advance();
+  await click('Add tag');
+  expect(editorTags()).toEqual(['new detail', '']);
+  expect(editorButton('common.save').disabled).toBe(false);
+  expect(editorButton('scene.duplicate').disabled).toBe(false);
 });
