@@ -12,14 +12,16 @@ type Job = {
   status: string;
   kind?: string;
   service?: string;
-  work_id: string;
-  character_id: string;
+  work_id?: string | null;
+  character_id?: string;
+  is_reference?: boolean;
+  lab_index?: number;
   outfit_name?: string;
-  outfit_id: string;
+  outfit_id?: string;
   expression_name?: string;
-  expression_id: string;
+  expression_id?: string;
   seed: number | null;
-  title?: string;
+  title?: ServerMsg | string;
   post_op?: string;
   tool_name?: string;
   progress?: ServerMsg | string | null;
@@ -32,6 +34,40 @@ type Queue = { paused: boolean; jobs: Job[]; gpu: { holder: string | null; label
 
 const ORDER: Record<string, number> = { running: 0, cancelling: 0, queued: 1, failed: 2, interrupted: 2, cancelled: 3, done: 4 };
 
+function JobTitle({ job, names }: { job: Job; names: ReturnType<typeof useReferenceNames> }) {
+  const work = job.work_id ?? '';
+  const character = job.character_id ?? '';
+  const workName = names.workName(work);
+  if (!job.kind || job.kind === 'image') {
+    const identity = [workName, names.characterName(work, character)].filter(Boolean).join(' · ');
+    const details = [
+      job.outfit_name?.trim() || names.outfitName(work, character, job.outfit_id ?? ''),
+      job.expression_name?.trim() || job.expression_id,
+    ].filter(Boolean).join(' · ');
+    return <>
+      <strong title={[work, character].filter(Boolean).join(' · ')}>{identity || t('queue.kind.image')}</strong>
+      {details && ' · ' + details}
+    </>;
+  }
+
+  if (job.kind === 'post') {
+    const op = `queue.post_op.${job.post_op}`;
+    const label = t(op) === op ? t('queue.kind.post') : t(op);
+    const tool = job.tool_name?.trim() || msgText(job.title).split(' · ').pop()?.trim();
+    return <><strong>{label}</strong>{tool && ' · ' + tool}</>;
+  }
+
+  const kind = job.kind === 'single' && job.is_reference ? 'reference' : job.kind;
+  const key = `queue.kind.${kind}`;
+  const label = t(key) === key ? t(kind.startsWith('bulk_') ? 'bulk.title' : 'queue.kind.image') : t(key);
+  // Single-image titles in older queue responses can contain the prompt itself.
+  let title = label;
+  if (kind === 'tag') title = msgText(job.title).trim() || label;
+  if (kind === 'lab' && job.lab_index) title += ' #' + job.lab_index;
+  const scene = kind === 'reference' && job.expression_name?.trim();
+  return <strong>{[workName, title, scene].filter(Boolean).join(' · ')}</strong>;
+}
+
 // Image menu → Generation queue: order, pause, retry, cancel; finished images show as thumbnails.
 export default function ImageQueue() {
   const qc = useQueryClient();
@@ -40,7 +76,7 @@ export default function ImageQueue() {
   const [show, setShow] = useState<'all' | 'active' | 'done'>('all');
   const [big, setBig] = useState<string | null>(null);
   const data = queue.data;
-  const names = useReferenceNames(data?.jobs.map((job) => job.work_id) ?? []);
+  const names = useReferenceNames(data?.jobs.map((job) => job.work_id ?? '') ?? []);
   const act = async (url: string) => {
     try {
       await post(url);
@@ -103,18 +139,9 @@ export default function ImageQueue() {
             )}
             <div className="col grow" style={{ gap: 2 }}>
               <div>
-                {job.kind === 'post' ? (
-                  // Post-processing works on a tool-workspace image, not on a character combination.
-                  <>
-                    <strong>{t(`queue.post_op.${job.post_op}`)}</strong> · {job.tool_name ?? job.title?.split(' · ').pop()}
-                  </>
-                ) : (
-                  <>
-                    <strong title={`${job.work_id} · ${job.character_id}`}>{names.workName(job.work_id)} · {names.characterName(job.work_id, job.character_id)}</strong> · {job.outfit_name?.trim() || names.outfitName(job.work_id, job.character_id, job.outfit_id)} · {job.expression_name?.trim() || job.expression_id}
-                  </>
-                )}
+                <JobTitle job={job} names={names} />
                 {job.service && job.service !== 'comfyui' && <span className="service-badge">{SERVICE_NAMES[job.service] ?? job.service}</span>}
-                {job.kind && job.kind !== 'image' && <span className="chip">{t(`queue.kind.${job.kind}`) === `queue.kind.${job.kind}` ? job.kind : t(`queue.kind.${job.kind}`)}</span>}
+                {job.kind === 'post' && job.post_op && <span className="chip">{t('queue.kind.post')}</span>}
               </div>
               <div className="faint">
                 {t(`queue.status.${job.status}`)}
