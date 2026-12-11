@@ -987,6 +987,7 @@
   "gallery.fail": "실패",
   "gallery.unreview": "판정 취소",
   "gallery.regenerate": "새 시드로 다시 생성",
+  "gallery.regenerate_limit": "{n}장을 선택했습니다. 한 번에 다시 생성할 수 있도록 {limit}장 이하로 줄이세요.",
   "gallery.clear_selection": "선택 해제",
   "gallery.adopted": "채택",
   "gallery.empty": "조건에 맞는 이미지가 없습니다.",

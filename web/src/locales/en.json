@@ -908,6 +908,7 @@
   "gallery.fail": "Fail",
   "gallery.unreview": "Clear verdict",
   "gallery.regenerate": "Regenerate with a new seed",
+  "gallery.regenerate_limit": "{n} images selected. Select up to {limit} images to regenerate at a time.",
   "gallery.clear_selection": "Clear selection",
   "gallery.adopted": "Adopted",
   "gallery.empty": "No images match.",
