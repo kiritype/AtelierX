@@ -916,6 +916,8 @@
   "gallery.adopted_other": "Another image is adopted for this combination. Passing this one replaces it.",
   "gallery.vlm_note": "The AI verdict is advice; only a person's pass adopts.",
   "gallery.note": "Note",
+  "gallery.note_draft": "Note draft",
+  "gallery.note_load_failed": "Could not load the image details. Retry to edit the note.",
   "gallery.note_limit": "Shorten the note to {limit} characters or fewer, including reasons, before saving.",
   "gallery.no_record": "This image has no generation record (JSON).",
   "gallery.prompts": "Prompts",
