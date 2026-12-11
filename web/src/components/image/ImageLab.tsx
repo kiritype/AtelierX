@@ -214,7 +214,7 @@ export default function ImageLab({ workId, active = true }: { workId?: string; a
         <div className="lab-form pad col">
           <div className="seg" style={{ alignSelf: 'flex-start' }}>
             {(['single', 'compare'] as const).map((m) => (
-              <button key={m} className={mode === m ? 'on' : ''} onClick={() => setMode(m)}>
+              <button key={m} aria-pressed={mode === m} onClick={() => setMode(m)}>
                 {t(`lab.mode.${m}`)}
               </button>
             ))}
@@ -340,7 +340,7 @@ export default function ImageLab({ workId, active = true }: { workId?: string; a
             <span className="grow" />
             <div className="seg">
               {(['side', 'slider'] as const).map((v) => (
-                <button key={v} className={view === v ? 'on' : ''} onClick={() => setView(v)}>
+                <button key={v} aria-pressed={view === v} onClick={() => setView(v)}>
                   {t(`lab.view.${v}`)}
                 </button>
               ))}

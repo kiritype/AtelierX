@@ -73,9 +73,9 @@ export default function ImageLibrary({ workId, expressionRequest }: { workId: st
     <div className="image-lib-frame"><div className={kind === 'expressions' ? 'image-lib image-lib--scenes' : 'image-lib'}>
       <div className="image-lib-kinds">
         {KINDS.map((k) => (
-          <div key={k} className={`tree-row${kind === k ? ' sel' : ''}`} onClick={() => chooseKind(k)}>
+          <button type="button" key={k} className="tree-row" aria-current={kind === k ? 'location' : undefined} onClick={() => chooseKind(k)}>
             {t(`lib.kind.${k}`)}
-          </div>
+          </button>
         ))}
       </div>
       {kind === 'targets' ? (
@@ -392,9 +392,10 @@ function Items({ workId, kind, onDirty, service, onServiceChange, request, onReq
                   aria-label={isScene ? t('scene.select', { name: sceneName(item.name) }) : t('lib.share.check')}
                 />
                 <span className="grow">
-                  {isScene ? <button className="scene-item-name" type="button" onClick={(e) => { e.stopPropagation(); pick(item.id); }}>
-                    <span>{sceneName(item.name)}</span>
-                  </button> : <span title={item.id} style={{ overflowWrap: 'anywhere' }}>{displayName(item)}</span>}
+                  <button className="scene-item-name" type="button" aria-current={selected === item.id || undefined}
+                    onClick={(e) => { e.stopPropagation(); pick(item.id); }}>
+                    {isScene ? <span>{sceneName(item.name)}</span> : <span title={item.id}>{displayName(item)}</span>}
+                  </button>
                   {isScene && <span className="faint small" title={item.id} aria-label={t('scene.id')}> ⓘ</span>}
                   {!isScene && nameIdHint(item, allItems) && <span className="faint mono small" title={item.id}> ({nameIdHint(item, allItems)})</span>}
                   {kind === 'expressions' && item.code && <span className="chip small mono" title={t('lib.code')}>{item.code}</span>}

@@ -69,7 +69,14 @@ it('starts work scoped, keeps the current work boundary for single images, and l
 
   const singleFolder = [...host.querySelectorAll<HTMLButtonElement>('.gallery-tree .tree-link')]
     .at(-1)!;
+  expect(singleFolder.hasAttribute('aria-current')).toBe(false);
   await click(singleFolder);
+  expect([...host.querySelectorAll('.gallery-tree [aria-current="location"]')]).toEqual([singleFolder]);
+  const rounds = host.querySelector<HTMLButtonElement>('.gallery-toolbar button[aria-expanded]')!;
+  expect(rounds.getAttribute('aria-expanded')).toBe('false');
+  await click(rounds);
+  expect(rounds.getAttribute('aria-expanded')).toBe('true');
+  await click(rounds);
   const singleList = vi.mocked(get).mock.calls.map(([url]) => url as string)
     .find(url => url.startsWith('/api/image/gallery?') && new URL(url, 'http://localhost').searchParams.has('folder'))!;
   expect(new URL(singleList, 'http://localhost').searchParams.get('library_work')).toBe('w0');

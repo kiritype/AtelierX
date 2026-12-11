@@ -66,7 +66,7 @@ export default function PresetEditor({ workId, draft, onChange }: { workId?: str
           {PRESET_SERVICES.map((s) => (
             <button
               key={s}
-              className={draft.service === s ? 'on' : ''}
+              aria-pressed={draft.service === s}
               onClick={() => set({ service: s, family: s === 'comfyui' ? 'anima' : s, settings: s === 'comfyui' ? { family: 'anima' } : {} })}
             >
               {SERVICE_NAMES[s] ?? s}

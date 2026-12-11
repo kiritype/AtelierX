@@ -91,6 +91,8 @@ it('shows names first and keeps the UUID in the hover hint and uses names in the
   const rows = [...host.querySelectorAll('.image-lib-list .list-row')];
   expect(rows).toHaveLength(3);
   expect(rows[0].textContent).toContain('Original');
+  expect(rows[0].querySelector('button[aria-current="true"]')).toBeTruthy();
+  expect(host.querySelector('.image-lib-kinds button[aria-current="location"]')?.textContent).toBe(t('lib.kind.expressions'));
   expect(rows[0].textContent).not.toContain('one');
   expect(rows[0].querySelector('[title=one]')).toBeTruthy();
   expect(rows[1].textContent).not.toContain('two');
@@ -98,7 +100,9 @@ it('shows names first and keeps the UUID in the hover hint and uses names in the
   expect(rows[1].textContent).toContain(t('lib.scope.global'));
   expect(rows[2].textContent).not.toContain('three');
   expect(rows[2].querySelector('[title=three]')).toBeTruthy();
-  await act(async () => (rows[1] as HTMLElement).click());
+  await act(async () => rows[1].querySelector('button')!.click());
+  expect(rows[0].querySelector('button[aria-current]')).toBeNull();
+  expect(rows[1].querySelector('button[aria-current="true"]')).toBeTruthy();
   expect(host.querySelector('.image-lib-edit strong')?.textContent).toBe('Original');
   expect(host.querySelector('.image-lib-edit [title=two]')).toBeTruthy();
   expect(name().value).toBe('Original');

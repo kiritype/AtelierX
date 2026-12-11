@@ -553,7 +553,7 @@ table.plain td, table.plain th { border-bottom: 1px solid var(--border); padding
 .scene-tree-panel .scene-folder-row, .scene-tree-panel .scene-tree-scope {
   background: transparent; border-color: transparent; width: 100%; text-align: start; padding: 5px 6px;
 }
-.scene-tree-panel button.scene-folder-row[aria-current] { background: var(--selected); color: var(--selection-text); }
+.scene-tree-panel :is(.scene-folder-row, .scene-tree-scope):hover:where(:not([aria-current])) { background: var(--hover); }
 .scene-folder-label { min-width: 0; overflow-wrap: anywhere; }
 .scene-folder-count { margin-inline-start: auto; font-variant-numeric: tabular-nums; }
 .scene-folder-icon {
@@ -570,9 +570,11 @@ table.plain td, table.plain th { border-bottom: 1px solid var(--border); padding
 .scene-tree-manage { padding-top: 7px; margin-top: 7px; border-top: 1px solid var(--border); }
 .scene-selection-wrap { padding: 0 8px 8px; }
 .image-lib-kinds { border-right: 1px solid var(--border); padding-top: 8px; }
+.image-lib-kinds .tree-row { width: 100%; text-align: start; background: transparent; border: 0; }
+.image-lib-kinds .tree-row:hover, .image-lib-list .list-row:hover { background: var(--hover); }
+.image-lib-list .scene-item-name:hover { background: transparent; }
 .image-lib-list { border-right: 1px solid var(--border); overflow: auto; }
 .image-lib-list .list-row { cursor: pointer; }
-.image-lib-list .list-row.sel { background: var(--selected); }
 .image-lib-edit { overflow: auto; max-width: 820px; }
 @container library (max-width: 760px) {
   .image-lib.image-lib--scenes {
@@ -592,7 +594,7 @@ table.plain td, table.plain th { border-bottom: 1px solid var(--border); padding
     border-bottom: 1px solid var(--border);
     padding: 3px;
   }
-  .image-lib--scenes .image-lib-kinds .tree-row { padding: 5px 8px; }
+  .image-lib--scenes .image-lib-kinds .tree-row { width: auto; padding: 5px 8px; }
   .image-lib--scenes .image-lib-list { border-right: 0; }
   .image-lib--scenes .image-lib-edit { display: none; }
   .image-lib--scenes:has(.scene-editor--open) .image-lib-list,
@@ -686,11 +688,9 @@ table.plain td, table.plain th { border-bottom: 1px solid var(--border); padding
 /* flex-shrink: 0 — in a scrolling column list the list scrolls instead of squeezing the rows (overflow: hidden lets them shrink, #149). */
 .tree-link { border: 0; background: transparent; text-align: left; padding: 3px 6px; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; }
 .tree-link:hover { background: var(--panel-2); }
-.tree-link.on { background: var(--selected); font-weight: 600; }
 .gallery-main { min-height: 0; overflow: hidden; gap: 0; }
 .gallery-scroll { flex: 1; min-height: 0; overflow: auto; }
 .gallery-toolbar { padding: 6px 10px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
-.gallery-toolbar button.on { background: var(--selected); }
 .gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; padding: 10px; }
 .gallery-cell { position: relative; border: 2px solid transparent; border-radius: 6px; background: var(--panel-2); overflow: hidden; }
 .gallery-cell img { cursor: zoom-in; }
@@ -805,7 +805,19 @@ table.plain td, table.plain th { border-bottom: 1px solid var(--border); padding
 .tools-method .service-switch button { font-size: 12px; padding: 3px 10px; }
 .service-switch button.unavailable { color: var(--text-3); }
 .tools-tabs button { font-size: 12px; padding: 3px 8px; }
-.tools-tabs button.on { background: var(--selected); font-weight: 600; }
+/* Mark the current location at its leading edge, and active modes along the bottom. */
+.image-lib-kinds .tree-row[aria-current], .scene-tree-panel .scene-folder-row[aria-current],
+.image-lib-list .list-row.sel, .gallery-tree .tree-link[aria-current] {
+  background: var(--selection-bg); color: var(--selection-text); font-weight: 600;
+  box-shadow: inset 3px 0 var(--selection-border);
+}
+.image-lib-list .list-row.sel .faint, .gallery-tree .tree-link[aria-current] .faint { color: var(--text-2); }
+.seg button[aria-pressed='true'], .tools-tabs button[aria-pressed='true'], .gallery-toolbar button[aria-expanded='true'] {
+  background: var(--selection-bg); color: var(--selection-text); font-weight: 600;
+  box-shadow: inset 0 -3px var(--selection-border);
+}
+.seg button:focus-visible, .image-lib-kinds button:focus-visible, .gallery-tree .tree-link:focus-visible,
+.scene-tree-panel .scene-folder-row:focus-visible { outline-offset: -2px; }
 .tools-tabs button.unavailable { opacity: .5; }
 .tools-tabs button.unavailable.on { opacity: .8; }
 .tools-notice { gap: 8px; padding: 10px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--panel-2); }

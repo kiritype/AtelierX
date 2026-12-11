@@ -16,7 +16,7 @@ export default function ModelsScreen({ openSettings }: { openSettings?: (section
       <div className="row pad" style={{ paddingBottom: 0 }}>
         <div className="seg">
           {(['mine', 'search', 'get'] as Tab[]).map((id) => (
-            <button key={id} className={tab === id ? 'on' : ''} onClick={() => setTab(id)}>
+            <button key={id} aria-pressed={tab === id} onClick={() => setTab(id)}>
               {t(`models.tab.${id}`)}
             </button>
           ))}

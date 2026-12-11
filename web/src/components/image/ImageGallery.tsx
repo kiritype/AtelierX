@@ -408,7 +408,7 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
         <button className="tree-link" onClick={() => changeLibraryBoundary(!fullLibrary)}>
           {t(fullLibrary ? 'gallery.return_to_work' : 'gallery.load_full_library')}
         </button>
-        <button className={`tree-link ${!scope.work && !scope.folder ? 'on' : ''}`} onClick={() => changeScope({})}>
+        <button className="tree-link" aria-current={!scope.work && !scope.folder ? 'location' : undefined} onClick={() => changeScope({})}>
           {t(fullLibrary ? 'gallery.all_images' : 'gallery.this_work_images')}
         </button>
         {(tree.data?.works ?? []).map((w) => (
@@ -418,7 +418,7 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
                 aria-expanded={!collapsedWorks[w.id]} onClick={() => setCollapsedWorks((prev) => ({ ...prev, [w.id]: !prev[w.id] }))}>
                 {collapsedWorks[w.id] ? '▸' : '▾'}
               </button>
-              <button title={w.id} className={`tree-link ${scope.work === w.id && !scope.character ? 'on' : ''}`} onClick={() => changeScope({ work: w.id })}>
+              <button title={w.id} className="tree-link" aria-current={scope.work === w.id && !scope.character ? 'location' : undefined} onClick={() => changeScope({ work: w.id })}>
                 {workName(w.id)} {w.id === workId && <span className="faint">· {t('gallery.this_work')}</span>} <span className="faint">{w.count}</span>
               </button>
             </div>
@@ -431,7 +431,7 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
                     {collapsedCharacters[branch] ? '▸' : '▾'}
                   </button>
                   <button
-                    title={c.id} className={`tree-link ${scope.work === w.id && scope.character === c.id && !scope.outfit ? 'on' : ''}`}
+                    title={c.id} className="tree-link" aria-current={scope.work === w.id && scope.character === c.id && !scope.outfit ? 'location' : undefined}
                     onClick={() => changeScope({ work: w.id, character: c.id })}
                   >
                     {characterName(w.id, c.id)} <span className="faint">{c.count}</span>
@@ -441,7 +441,7 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
                   <button
                     key={o.id}
                     style={{ paddingLeft: 24 }}
-                    className={`tree-link ${scope.work === w.id && scope.character === c.id && scope.outfit === o.id ? 'on' : ''}`}
+                    className="tree-link" aria-current={scope.work === w.id && scope.character === c.id && scope.outfit === o.id ? 'location' : undefined}
                     onClick={() => changeScope({ work: w.id, character: c.id, outfit: o.id })}
                   >
                     {o.name || o.id} <span className="faint">{o.count}</span>
@@ -455,7 +455,7 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
         {(tree.data?.folders ?? []).map((f) => (
           <button
             key={f.path}
-            className={`tree-link ${scope.folder === f.path ? 'on' : ''}`}
+            className="tree-link" aria-current={scope.folder === f.path ? 'location' : undefined}
             style={{ paddingLeft: 4 + 12 * (f.path.split('/').length - 1) }}
             onClick={() => changeScope({ folder: f.path })}
           >
@@ -534,7 +534,7 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
               {t('gallery.new_images', { n: newer })}
             </button>
           )}
-          <button onClick={() => setShowRounds(!showRounds)} className={showRounds ? 'on' : ''}>
+          <button onClick={() => setShowRounds(!showRounds)} aria-expanded={showRounds}>
             {t('gallery.rounds')}
             {openRounds + attention > 0 && <span className="chip accent">{openRounds + attention}</span>}
           </button>
