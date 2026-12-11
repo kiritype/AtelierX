@@ -341,11 +341,16 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
   const review = useCallback(
     async (paths: string[], verdict: string, note?: string) => {
       try {
-        const result = await post('/api/image/gallery/review', {
+        const result = await post<{ updated: number }>('/api/image/gallery/review', {
           verdict,
           items: paths.map((path) => ({ path })),
           ...(note !== undefined ? { note } : {}),
         });
+        if (note !== undefined) {
+          for (const path of paths) {
+            qc.setQueryData<GalleryDetail>(['gallery-detail', path], current => current && { ...current, note });
+          }
+        }
         reload();
         return result;
       } catch (err) {
@@ -663,6 +668,58 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
   );
 }
 
+const NOTE_LIMIT = 2000;
+
+function ReviewNote({ note, failed, save }: {
+  note: string;
+  failed: boolean;
+  save: (value: string) => Promise<unknown>;
+}) {
+  const [draft, setDraft] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const value = draft ?? note;
+  // The server counts Unicode code points, including each supplementary character once.
+  const tooLong = Array.from(value).length > NOTE_LIMIT;
+
+  async function submit(next: string) {
+    if (saving) return;
+    setDraft(next);
+    if (Array.from(next).length > NOTE_LIMIT) return;
+    setSaving(true);
+    try {
+      if (await save(next)) setDraft(current => current === next ? null : current);
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <>
+    {failed && (
+      <div className="row" style={{ flexWrap: 'wrap', gap: 4 }}>
+        <span className="muted">{t('gallery.fail_reason')}</span>
+        {REASONS.map((reason) => {
+          const label = t(`gallery.reason.${reason}`);
+          const included = value.split(',').some(part => part.trim() === label);
+          return <button key={reason} className="chip" disabled={saving || included}
+            onClick={() => submit([value, label].filter(Boolean).join(', '))}>{label}</button>;
+        })}
+      </div>
+    )}
+    <div className="col" style={{ gap: 2 }}>
+      <label className="col" style={{ gap: 2 }}>
+        <span className="muted">{t('gallery.note')}</span>
+        <textarea rows={2} value={value} aria-invalid={tooLong} onChange={e => setDraft(e.target.value)} />
+      </label>
+      {tooLong && <span className="warn-text small" role="alert">{t('gallery.note_limit', { limit: NOTE_LIMIT })}</span>}
+      {(saving || value !== note) && (
+        <button style={{ alignSelf: 'flex-start' }} disabled={saving || tooLong} onClick={() => submit(value)}>
+          {t(saving ? 'common.saving' : 'common.save')}
+        </button>
+      )}
+    </div>
+  </>;
+}
+
 function Detail({
   item,
   hasPrev,
@@ -685,7 +742,7 @@ function Detail({
   position: string;
   move: (step: number) => void;
   close: () => void;
-  review: (paths: string[], verdict: string, note?: string) => Promise<any>;
+  review: (paths: string[], verdict: string, note?: string) => Promise<unknown>;
   regenerate: (paths: string[]) => void;
   openLab: () => void;
   openTools: () => void;
@@ -698,11 +755,9 @@ function Detail({
     queryKey: ['gallery-detail', item.path],
     queryFn: () => get(`/api/image/gallery/detail?path=${q(item.path)}`),
   });
-  const [note, setNote] = useState<string | null>(null);
   const record = detail.data?.record;
   const data = detail.data ?? item;
 
-  useEffect(() => setNote(null), [item.path]);
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       if (['TEXTAREA', 'INPUT'].includes((e.target as HTMLElement)?.tagName) || e.ctrlKey || e.metaKey || e.altKey) return;
@@ -794,33 +849,8 @@ function Detail({
               <div className="faint small">{t('gallery.vlm_note')}</div>
             </div>
           )}
-          {data.human_status === 'fail' && (
-            <div className="row" style={{ flexWrap: 'wrap', gap: 4 }}>
-              <span className="muted">{t('gallery.fail_reason')}</span>
-              {REASONS.map((r) => (
-                <button
-                  key={r}
-                  className="chip"
-                  onClick={() => {
-                    const current = note ?? data.note ?? '';
-                    const label = t(`gallery.reason.${r}`);
-                    review([item.path], 'fail', current.includes(label) ? current : [current, label].filter(Boolean).join(', '));
-                  }}
-                >
-                  {t(`gallery.reason.${r}`)}
-                </button>
-              ))}
-            </div>
-          )}
-          <label className="col" style={{ gap: 2 }}>
-            <span className="muted">{t('gallery.note')}</span>
-            <textarea rows={2} value={note ?? data.note ?? ''} onChange={(e) => setNote(e.target.value)} />
-            {note !== null && note !== (data.note ?? '') && (
-              <button style={{ alignSelf: 'flex-start' }} onClick={() => review([item.path], data.human_status, note).then(() => setNote(null))}>
-                {t('common.save')}
-              </button>
-            )}
-          </label>
+          <ReviewNote key={item.path} note={data.note ?? ''} failed={data.human_status === 'fail'}
+            save={value => review([item.path], data.human_status, value)} />
           {!item.has_record && <div className="faint">{t('gallery.no_record')}</div>}
           {record && (
             <>
