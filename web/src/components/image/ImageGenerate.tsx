@@ -8,7 +8,7 @@ import { byGroup, fits, visibleFor, type Fragment } from '../../lib/fragments';
 import type { ImageServices } from '../ImageServiceSettings';
 import NovelAISettings from './NovelAISettings';
 import PixAISettings from './PixAISettings';
-import { SERVICE_NAMES, lastService, lastServiceSettings, rememberService, rememberServiceSettings, type ServicePanelProps } from './serviceSettings';
+import { SERVICE_NAMES, lastService, lastServiceSettings, presetTarget, rememberService, rememberServiceSettings, type ServicePanelProps } from './serviceSettings';
 
 // Each internet service's settings panel (#42 NovelAI, #43 PixAI).
 const SERVICE_PANELS: Record<string, ComponentType<ServicePanelProps>> = { novelai: NovelAISettings, pixai: PixAISettings };
@@ -305,7 +305,7 @@ export default function ImageGenerate({ workId, openQueue, openItem, openSetting
               {servicePresets.map((p) => (
                 <option key={p.id} value={p.id}>
                   {p.name}
-                  {p.service === 'comfyui' ? ` · ${p.family === 'moss' ? 'MOSS Beta' : p.family === 'sdxl' ? 'SDXL·IL' : 'Anima'}` : ''}
+                  {p.service === 'comfyui' ? ` · ${presetTarget(p)}` : ''}
                   {p.tags.length ? ` · ${p.tags.join(', ')}` : ''}
                 </option>
               ))}
