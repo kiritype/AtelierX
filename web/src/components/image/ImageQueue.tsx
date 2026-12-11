@@ -9,6 +9,7 @@ import { useReferenceNames } from './useReferenceNames';
 
 type Job = {
   id: string;
+  bulk_id?: string;
   status: string;
   kind?: string;
   service?: string;
@@ -28,6 +29,17 @@ type Job = {
   created_at: string;
   finished_at?: string;
 };
+function RetryAction({ job, retry }: { job: Job; retry: () => void }) {
+  if (!['failed', 'cancelled', 'interrupted'].includes(job.status)) return null;
+  if (job.kind === 'style_explorer' || job.bulk_id) {
+    const destination = job.kind === 'style_explorer'
+      ? t('image_menu.explorer')
+      : t('image_menu.tools') + ' → ' + t('bulk.title');
+    return <span className="muted small">{t('queue.retry_in', { destination })}</span>;
+  }
+  return <button onClick={retry}>{t('queue.retry')}</button>;
+}
+
 type Queue = { paused: boolean; jobs: Job[]; gpu: { holder: string | null; label: ServerMsg | string; state_label: ServerMsg | string | null; waiting: { reason: ServerMsg | string } | null } };
 
 const ORDER: Record<string, number> = { running: 0, cancelling: 0, queued: 1, failed: 2, interrupted: 2, cancelled: 3, done: 4 };
@@ -125,7 +137,7 @@ export default function ImageQueue() {
             </div>
             <div className="row">
               {['queued', 'running'].includes(job.status) && <button onClick={() => act(`/api/image/jobs/${job.id}/cancel`)}>{t('common.cancel')}</button>}
-              {['failed', 'cancelled', 'interrupted'].includes(job.status) && <button onClick={() => act(`/api/image/jobs/${job.id}/retry`)}>{t('queue.retry')}</button>}
+              <RetryAction job={job} retry={() => act(`/api/image/jobs/${job.id}/retry`)} />
               {finished(job.status) && (
                 <button className="ghost" onClick={() => act(`/api/image/jobs/${job.id}/remove`)}>
                   ×
