@@ -2666,6 +2666,8 @@
   "lib.share.field.slot": "Slot",
   "editor.menu.cut": "Cut",
   "editor.menu.copy": "Copy",
+  "editor.menu.clipboard_failed": "Could not copy to the clipboard. The original text is unchanged.",
+  "editor.menu.copied_only": "The editor or selection changed. The text was copied but not cut.",
   "editor.menu.attach": "Attach to agent",
   "image.range.menu": "To image prompt",
   "image.range.new_outfit": "New outfit…",
