@@ -73,7 +73,7 @@ function SearchPanel({ workId, open, renamePath }: Props) {
           placeholder={t('search.placeholder')}
           value={query}
           onChange={(e) => setQuery(e.target.value)}
-          onKeyDown={(e) => e.key === 'Enter' && setSubmitted(query.trim())}
+          onKeyDown={(e) => e.key === 'Enter' && !e.nativeEvent.isComposing && setSubmitted(query.trim())}
         />
       </div>
       {(hits.data ?? []).map((hit) => (
