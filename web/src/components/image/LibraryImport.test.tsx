@@ -16,7 +16,7 @@ it.each(['work', 'global'] as const)('resets choices when leaving %s and uses on
   const preview = (scope: string) => ({
     items: ['existing', 'new'].map((id, index) => ({
       id, name: id, exists: index === 0, revision: index === 0 ? scope + '-rev' : null,
-      scope, here_scope: scope, changes: [], unknown: [],
+      scope, here_scope: scope, changes: [], unknown: [], includes_composition: index === 1,
     })),
   });
   let finishPreview!: (result: ReturnType<typeof preview>) => void;
@@ -46,14 +46,17 @@ it.each(['work', 'global'] as const)('resets choices when leaving %s and uses on
     </QueryClientProvider>));
     await settlePreview();
     expect(selects()).toHaveLength(3);
+    expect(host.textContent).toContain(t('lib.share.includes_composition'));
     await choose(selects()[1], 'overwrite');
     await choose(selects()[2], 'skip');
+    expect(host.textContent).not.toContain(t('lib.share.includes_composition'));
     await choose(selects()[0], destination);
     expect(apply().disabled).toBe(true);
     await act(async () => { finishPreview(preview(destination)); });
     await settlePreview();
     expect(selects()).toHaveLength(3);
     expect([selects()[1].value, selects()[2].value]).toEqual(['skip', 'add']);
+    expect(host.textContent).toContain(t('lib.share.includes_composition'));
     expect(apply().textContent).toBe(t('lib.share.import_apply', { n: 1 }));
     await act(async () => apply().click());
     expect(post).toHaveBeenLastCalledWith(expect.stringMatching(/\/import$/), expect.objectContaining({

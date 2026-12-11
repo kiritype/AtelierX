@@ -203,3 +203,83 @@ def test_other_kinds_and_broken_files_are_refused(unlocked):
     )
     assert res.status_code == 400
     assert c.get('/api/image/library-share/compositions/export?ids=missing').status_code == 400
+
+
+def _scene_file(dependencies):
+    return {
+        'kind': 'atelierx-prompt-library',
+        'library': 'expressions',
+        'items': {
+            'trip': {
+                'name': 'Trip',
+                'composition': 'shared_cafe',
+                'rating': 'unknown_rating',
+                'targets': ['unknown_service'],
+                'suggest_slots': ['unknown_slot'],
+            },
+        },
+        'dependencies': dependencies,
+    }
+
+
+@pytest.mark.parametrize('scope', ['global', 'work'])
+def test_preview_and_import_agree_on_bundled_composition_without_writing_on_preview(unlocked, scope):
+    c = unlocked
+    wid = c.post('/api/samples/single/install').json()['id']
+    destination = wid if scope == 'work' else None
+    doc = _scene_file({'compositions': {'shared_cafe': {'prompt': ['indoor'], 'negative': ['rain']}}})
+    body = {'work': wid, 'scope': scope, 'file': doc}
+    url = '/api/image/library-share/expressions'
+    compositions = '/api/image/library/compositions' + (f'?work={wid}' if destination else '')
+    before = c.get(compositions).json()
+    row = c.post(url + '/preview', json=body).json()['items'][0]
+    assert row['includes_composition']
+    assert {u['field'] for u in row['unknown']} == {'targets', 'suggest_slots', 'rating'}
+    assert c.get(compositions).json() == before
+    assert image_id(c, 'compositions', 'shared_cafe', destination) == 'shared_cafe'
+    assert image_id(c, 'expressions', 'trip', destination) == 'trip'
+
+    skipped = c.post(url + '/import', json={**body, 'choices': {'trip': 'skip'}}).json()
+    assert skipped['written'] == []
+    assert c.get(compositions).json() == before
+    result = c.post(url + '/import', json=body).json()
+    ref = result['items'][result['written'][0]]['composition']
+    saved = c.get(compositions).json()[ref]
+    assert (saved['scope'], saved['prompt'], saved['negative']) == (scope, ['indoor'], ['rain'])
+    row = c.post(url + '/preview', json=body).json()['items'][0]
+    assert not row['includes_composition']
+    assert 'composition' not in {u['field'] for u in row['unknown']}
+
+
+@pytest.mark.parametrize(
+    'dependencies',
+    [None, [], {'compositions': 'broken'}, {'compositions': {'shared_cafe': {'prompt': [123]}}}],
+)
+def test_bad_or_missing_composition_is_reported_and_not_installed(unlocked, dependencies):
+    c = unlocked
+    body = {'file': _scene_file(dependencies), 'scope': 'global'}
+    url = '/api/image/library-share/expressions'
+    row = c.post(url + '/preview', json=body).json()['items'][0]
+    assert not row['includes_composition']
+    assert {'field': 'composition', 'value': 'shared_cafe'} in row['unknown']
+    result = c.post(url + '/import', json=body).json()
+    ref = result['items'][result['written'][0]]['composition']
+    assert ref not in c.get('/api/image/library/compositions').json()
+
+
+def test_work_only_composition_cannot_satisfy_global_import(unlocked):
+    c = unlocked
+    wid = c.post('/api/samples/single/install').json()['id']
+    _put(c, 'compositions', 'shared_cafe', scope='work', wid=wid, prompt=['local'])
+    doc = _scene_file({'compositions': {'shared_cafe': {'prompt': ['shared']}}})
+    body = {'work': wid, 'file': doc}
+    url = '/api/image/library-share/expressions'
+    for scope in ('work', 'global'):
+        row = c.post(url + '/preview', json={**body, 'scope': scope}).json()['items'][0]
+        assert row['includes_composition'] is (scope == 'global')
+        assert 'composition' not in {u['field'] for u in row['unknown']}
+    result = c.post(url + '/import', json={**body, 'scope': 'global'}).json()
+    ref = result['items'][result['written'][0]]['composition']
+    assert c.get('/api/image/library/compositions').json()[ref]['prompt'] == ['shared']
+    local_id = image_id(c, 'compositions', 'shared_cafe', wid)
+    assert c.get(f'/api/image/library/compositions?work={wid}').json()[local_id]['prompt'] == ['local']

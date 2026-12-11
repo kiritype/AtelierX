@@ -20,6 +20,7 @@ type Row = {
   changes: Change[];
   unknown: { field: string; value: string }[];
   shadowed: boolean;
+  includes_composition: boolean;
 };
 type Look = { app_version?: string; items: Row[]; skipped: number };
 type Choice = 'add' | 'overwrite' | 'skip';
@@ -140,6 +141,8 @@ export default function LibraryImport({
                 <span className="faint small">{t('lib.share.same')}</span>
               ))}
             {row.shadowed && <span className="warn-text small">{t('lib.share.shadowed')}</span>}
+            {row.includes_composition && choiceOf(row) !== 'skip' &&
+              <span className="faint small">{t('lib.share.includes_composition')}</span>}
             {row.unknown.length > 0 && (
               <span className="warn-text small">
                 {t('lib.share.unknown', { list: row.unknown.map((u) => `${t(`lib.share.field.${u.field}`)} ${u.value}`).join(', ') })}

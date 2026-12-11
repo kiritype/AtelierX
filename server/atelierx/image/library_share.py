@@ -151,7 +151,30 @@ def _clean(paths, kind, ident, raw):
     return item
 
 
-def _unknown(paths, work, kind, item):
+def _composition_plan(paths, work, scope, doc, items):
+    """Resolve references without assigning IDs or writing files, for both preview and import."""
+    refs = dict.fromkeys(item['composition'] for item in items if item.get('composition'))
+    if not refs:
+        return {}, set()
+    destination = work if scope == 'work' else None
+    existing = library.items(paths, destination, 'compositions')
+    dependencies = doc.get('dependencies')
+    raw = dependencies.get('compositions') if isinstance(dependencies, dict) else None
+    bundled, missing = {}, set()
+    for ref in refs:
+        canonical = resolve(paths, 'compositions', ref, destination.id if destination else None)
+        if canonical in existing:
+            continue
+        candidate = raw.get(ref) if isinstance(raw, dict) else None
+        cleaned = _clean(paths, 'compositions', ref, candidate)
+        if cleaned is None:
+            missing.add(ref)
+        else:
+            bundled[ref] = cleaned
+    return bundled, missing
+
+
+def _unknown(paths, item, missing_compositions):
     """What the item names that this PC does not have: ``[{field, value}]``."""
     rules = library.compose_rules(paths)
     out = []
@@ -163,7 +186,7 @@ def _unknown(paths, work, kind, item):
     out += [{'field': 'suggest_slots', 'value': s} for s in item.get('suggest_slots') or [] if s not in slots]
     if item.get('rating') and item['rating'] not in {r['id'] for r in rules['ratings']}:
         out.append({'field': 'rating', 'value': item['rating']})
-    if item.get('composition') and item['composition'] not in library.items(paths, work, 'compositions'):
+    if item.get('composition') in missing_compositions:
         out.append({'field': 'composition', 'value': item['composition']})
     return out
 
@@ -184,18 +207,21 @@ def _changes(old, new):
 
 @library.locked
 def preview(paths, work, kind, doc, scope):
-    """Each item of the file: ``{id, name, scope (in the file), exists, here_scope, changes, unknown, shadowed}``."""
+    """Compare file items with the destination, including bundled composition dependencies."""
     raw_items = _read(kind, doc)
     if scope not in library.SCOPES or (scope == 'work' and work is None):
         raise ValueError(Msg('server.image.library.unknown_scope', 'Choose global or work.'))
     merged = library.items(paths, work, kind)
     target = _stored(paths, work, kind, scope)
-    out, skipped = [], 0
-    for ident, raw in raw_items.items():
-        item = _clean(paths, kind, ident, raw)
-        if item is None:
-            skipped += 1
-            continue
+    cleaned = {
+        ident: item
+        for ident, raw in raw_items.items()
+        if (item := _clean(paths, kind, ident, raw)) is not None
+    }
+    bundled, missing = _composition_plan(paths, work, scope, doc, cleaned.values())
+    out = []
+    for ident, item in cleaned.items():
+        raw = raw_items[ident]
         canonical = resolve(paths, kind, ident, work.id if scope == 'work' and work else None)
         # Compared with what is stored where it would go, or else with what the list shows now.
         here = target.get(canonical)
@@ -214,7 +240,8 @@ def preview(paths, work, kind, doc, scope):
                 'exists': old is not None,
                 'here_scope': merged[canonical]['scope'] if canonical in merged else None,
                 'changes': _changes(old, item) if old is not None else [],
-                'unknown': _unknown(paths, work, kind, item),
+                'unknown': _unknown(paths, item, missing),
+                'includes_composition': item.get('composition') in bundled,
                 # A global item a work item of the same id keeps hiding in this work.
                 'shadowed': scope == 'global'
                 and work is not None
@@ -223,7 +250,7 @@ def preview(paths, work, kind, doc, scope):
         )
     if not out:
         raise _bad()
-    return {'app_version': doc.get('app_version'), 'items': out, 'skipped': skipped}
+    return {'app_version': doc.get('app_version'), 'items': out, 'skipped': len(raw_items) - len(out)}
 
 
 @library.locked
@@ -252,15 +279,7 @@ def apply(paths, work, kind, doc, scope, choices, base_revisions=None):
             (base_revisions or {}).get(ident), library.item_revision(paths, work, kind, canonical)
         )
         pending.append((ident, item))
-    dependencies = {}
-    if kind == 'expressions':
-        raw_dependencies = (doc.get('dependencies') or {}).get('compositions') or {}
-        for ident, item in pending:
-            ref = item.get('composition')
-            if ref and ref not in library.items(paths, work, 'compositions'):
-                dependency = _clean(paths, 'compositions', ref, raw_dependencies.get(ref))
-                if dependency:
-                    dependencies[ref] = dependency
+    dependencies, _ = _composition_plan(paths, work, scope, doc, (item for _, item in pending))
     for ident, item in pending:
         canonical = canonical_for_save(paths, kind, ident, scope, work.id if work else None)
         if kind == 'expressions' and item.get('composition'):
