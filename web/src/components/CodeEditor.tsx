@@ -7,7 +7,10 @@ import { EditorView, keymap, lineNumbers } from '@codemirror/view';
 import { tags } from '@lezer/highlight';
 import { useEffect, useRef, useState } from 'react';
 import { t } from '../i18n';
+import { useToast } from './Toasts';
 import { ContextMenu, type MenuItem } from './ui';
+
+type EditorMenu = { x: number; y: number; editor: EditorView; state: EditorState };
 
 const external = Annotation.define<boolean>();
 
@@ -78,14 +81,15 @@ export default function CodeEditor({
   const view = useRef<EditorView | null>(null);
   const handlers = useRef({ onChange, onSave, onAttach, menu });
   handlers.current = { onChange, onSave, onAttach, menu };
-  const [opened, setOpened] = useState<{ x: number; y: number; text: string } | null>(null);
+  const toast = useToast();
+  const [opened, setOpened] = useState<EditorMenu | null>(null);
 
   function selection(editor: EditorView) {
     const range = editor.state.selection.main;
     const first = editor.state.doc.lineAt(range.from);
     const last = editor.state.doc.lineAt(range.empty ? range.to : Math.max(range.from, range.to - 1));
     const text = range.empty ? first.text : editor.state.sliceDoc(range.from, range.to);
-    return { from: first.number, to: last.number, text, selected: editor.state.sliceDoc(range.from, range.to) };
+    return { from: first.number, to: last.number, text };
   }
   function attach(editor: EditorView) {
     if (!handlers.current.onAttach) return false;
@@ -96,23 +100,31 @@ export default function CodeEditor({
   function openMenu(x: number, y: number) {
     const editor = view.current;
     if (!editor) return false;
-    setOpened({ x, y, text: selection(editor).selected });
+    setOpened({ x, y, editor, state: editor.state });
     return true;
   }
-  function menuItems(text: string): MenuItem[] {
-    const editor = view.current!;
-    const range = editor.state.selection.main;
+  function menuItems({ editor, state }: EditorMenu): MenuItem[] {
+    const range = state.selection.main;
+    const text = state.sliceDoc(range.from, range.to);
+    async function copySelection(cut: boolean) {
+      try {
+        await navigator.clipboard.writeText(text);
+      } catch {
+        toast({ text: t('editor.menu.clipboard_failed'), tone: 'error' });
+        return;
+      }
+      if (!cut) return;
+      // A permission prompt can outlive the selection, the document or the tab.
+      if (view.current !== editor || !editor.dom.isConnected || editor.dom.closest('[hidden]') ||
+          editor.state.doc !== state.doc || !editor.state.selection.eq(state.selection)) {
+        toast({ text: t('editor.menu.copied_only') });
+        return;
+      }
+      editor.dispatch({ changes: { from: range.from, to: range.to }, userEvent: 'delete.cut' });
+    }
     const items: MenuItem[] = [
-      {
-        label: t('editor.menu.cut'),
-        hint: 'Ctrl+X',
-        disabled: range.empty,
-        run: () => {
-          void navigator.clipboard.writeText(text);
-          editor.dispatch({ changes: { from: range.from, to: range.to, insert: '' } });
-        },
-      },
-      { label: t('editor.menu.copy'), hint: 'Ctrl+C', disabled: range.empty, run: () => void navigator.clipboard.writeText(text) },
+      { label: t('editor.menu.cut'), hint: 'Ctrl+X', disabled: range.empty, run: () => copySelection(true) },
+      { label: t('editor.menu.copy'), hint: 'Ctrl+C', disabled: range.empty, run: () => copySelection(false) },
     ];
     if (handlers.current.onAttach) items.push({ label: t('editor.menu.attach'), hint: 'Ctrl+L', run: () => attach(editor) });
     const more = handlers.current.menu?.({ text }) ?? [];
@@ -183,7 +195,7 @@ export default function CodeEditor({
         <ContextMenu
           x={opened.x}
           y={opened.y}
-          items={menuItems(opened.text)}
+          items={menuItems(opened)}
           onClose={() => {
             setOpened(null);
             view.current?.focus();

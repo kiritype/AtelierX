@@ -271,6 +271,70 @@ it('uses MossRef and marks an incompatible linked composition in the preview', a
   });
 });
 
+function workHistory(count: number, work = 'example'): SingleRun[] {
+  return Array.from({ length: count }, (_, i) => ({
+    id: 'run-' + i, status: 'done', created_at: '2026-11-27', service: 'comfyui', seed: i,
+    actual: { positive: 'scene ' + i, negative: '', settings: { family: 'anima', model } },
+    request: null, reference: { ...reference, guidance: 4.5 },
+    path: '_single/' + work + '/' + i + '.png', image_url: '/' + work + '/' + i + '.png',
+  }));
+}
+
+const historyRows = () => [...host.querySelectorAll<HTMLButtonElement>('.single-history-row')];
+const historyNext = () => act(async () => button(t('single.next_page')).click());
+
+it.each([0, 1, 12, 13, 100])('pages through %i work reference results and opens earlier runs', async count => {
+  history = workHistory(count);
+  qc.setQueryData(['image-reference-runs', 'example'], { runs: history });
+  await render();
+  expect(historyRows()).toHaveLength(Math.min(12, count));
+  expect(Boolean(host.querySelector('.single-history-pages'))).toBe(count > 12);
+  expect(Boolean(host.querySelector('.single-history'))).toBe(count > 0);
+  if (!count) return;
+  expect(host.textContent).toContain(t('reference.work_history_limit', { size: 12 }));
+  if (count <= 12) return;
+  expect(button(t('single.previous_page')).disabled).toBe(true);
+  const pages = Math.ceil(count / 12);
+  for (let page = 2; page <= pages; page++) {
+    await historyNext();
+    expect(host.querySelector('.single-history-pages')?.textContent).toContain(t('single.history_page', { current: page, total: pages }));
+    expect(historyRows()).toHaveLength(Math.min(12, count - 12 * (page - 1)));
+  }
+  expect(button(t('single.next_page')).disabled).toBe(true);
+  await act(async () => historyRows().at(-1)!.click());
+  expect(host.querySelector('.single-canvas img')?.getAttribute('src')).toBe(history.at(-1)!.image_url);
+  expect(host.querySelector('.single-result-head [role="status"]')?.textContent).toBe(t('single.state.done'));
+  expect(historyRows().at(-1)!.getAttribute('aria-pressed')).toBe('true');
+  await act(async () => button(t('single.previous_page')).click());
+  expect(historyRows()).toHaveLength(12);
+});
+
+it('clamps a shrinking history, keeps the new page on refresh and resets selection between works', async () => {
+  const show = async (count: number) => {
+    history = workHistory(count);
+    await act(async () => {
+      qc.setQueryData(['image-reference-runs', 'example'], { runs: history });
+      await new Promise(resolve => setTimeout(resolve, 0));
+    });
+  };
+  await show(25);
+  await render();
+  await historyNext();
+  await historyNext();
+  expect(historyRows()[0].textContent).toContain('24.png');
+  await show(13);
+  expect(historyRows()[0].textContent).toContain('12.png');
+  await show(25);
+  expect(historyRows()[0].textContent).toContain('12.png');
+  await act(async () => historyRows()[0].click());
+  expect(host.querySelector('.single-canvas img')?.getAttribute('src')).toBe('/example/12.png');
+  qc.setQueryData(['image-reference-runs', 'other'], { runs: workHistory(25, 'other') });
+  await render(true, 'other');
+  expect(button(t('single.previous_page')).disabled).toBe(true);
+  expect(host.querySelector('.single-canvas img')?.getAttribute('src')).toBe('/other/0.png');
+  expect(host.querySelector('.single-history-row img')?.getAttribute('src')).toBe('/other/0.png');
+});
+
 it('keeps an entire batch on one history page and restores a selected emotion as a single run', async () => {
   const actual = { positive: 'park, smile', negative: 'frown', settings: { family: 'anima', model, text_encoder: animaEncoder, vae: animaVae } };
   const saved: SingleRun = {

@@ -80,6 +80,61 @@ async function expectRequest(expressionIds: string[], action = 'gen.preview') {
   expect(request.targets).toEqual(expressionIds.map(target));
 }
 
+it('counts selected scenes hidden by folder and search only when they are still submitted', async () => {
+  qc.setQueryData(['scene-folders', 'work'], [{ id: 'cafe', name: 'Cafe', scope: 'work' }]);
+  qc.setQueryData(['image-lib', 'expressions', 'work'], {
+    ...expressions, shared: { ...expressions.shared, folder: 'cafe' }, nai: { ...expressions.nai, folder: 'cafe' },
+  });
+  await render();
+  const folder = host.querySelector<HTMLOptionElement>('option[value="cafe"]')!.closest('select')!;
+  const search = host.querySelector<HTMLInputElement>('.image-gen-pick input[type=search]')!;
+  const chooseFolder = (id: string) => act(async () => {
+    folder.value = id;
+    folder.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  const query = (value: string) => act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(search, value);
+    search.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const expectHidden = (n: number) => {
+    const message = host.querySelector('.image-gen-pick p[role=status]');
+    if (n) expect(message?.textContent).toBe(t('gen.hidden_scenes', { n }));
+    else expect(message).toBeNull();
+  };
+  await click(host.querySelector<HTMLInputElement>(`input[aria-label="${t('gen.table.all')}"]`)!);
+  await click(box(t('scene.select_shown')));
+  expectHidden(0);
+  await chooseFolder('cafe');
+  expectHidden(1);
+  expectTotal(2);
+  await query('no matches');
+  expectHidden(2);
+  await expectRequest(['shared', 'anima']);
+  await query('');
+  await click(box(t('scene.select_folder')));
+  expectHidden(1);
+  expectTotal(1);
+  await expectRequest(['anima'], 'gen.enqueue');
+  await click(button('NovelAI'));
+  expectHidden(0);
+  expectTotal(0);
+  await click(box(t('scene.select_folder')));
+  await query('NAI');
+  expectHidden(1);
+  expectTotal(2);
+  await click(box(t('scene.select_shown')));
+  expectHidden(1);
+  expectTotal(1);
+  await expectRequest(['shared'], 'gen.enqueue');
+  await chooseFolder('');
+  await query('');
+  expectHidden(0);
+  await click(button('ComfyUI'));
+  expectHidden(0);
+  expectTotal(2);
+  await expectRequest(['anima', 'shared']);
+});
+
 it('includes scenes pointing to a missing folder in the unfiled count and batch request', async () => {
   qc.setQueryData(['scene-folders', 'work'], [{ id: 'known', name: 'Known', scope: 'work' }]);
   qc.setQueryData(['image-lib', 'expressions', 'work'], {
@@ -99,6 +154,68 @@ it('includes scenes pointing to a missing folder in the unfiled count and batch 
   await click(host.querySelector<HTMLInputElement>(`input[aria-label="${t('gen.table.all')}"]`)!);
   await click(box(t('scene.select_folder')));
   await expectRequest(['shared', 'loose'], 'gen.enqueue');
+});
+
+async function changeNumber(input: HTMLInputElement, value: string) {
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
+    input.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+}
+
+it('rejects invalid counts before confirming an internet request and submits both boundaries', async () => {
+  await render();
+  await click(button('NovelAI'));
+  await click(host.querySelector<HTMLInputElement>(`input[aria-label="${t('gen.table.all')}"]`)!);
+  await click(box(t('scene.select_shown')));
+  const count = box(t('gen.count'));
+  const enqueue = button(t('gen.enqueue'));
+  for (const value of ['', '0', '1.5', '51', '-1']) {
+    await changeNumber(count, value);
+    expect(count.value).toBe(value);
+    expect(count.getAttribute('aria-invalid')).toBe('true');
+    expect(host.querySelector('footer [role=alert]')?.textContent).toBe(t('gen.count_range'));
+    expect(host.querySelector('footer strong')).toBeNull();
+    expect(enqueue.disabled).toBe(true);
+    await click(enqueue);
+  }
+  expect(confirm).not.toHaveBeenCalled();
+  expect(post).not.toHaveBeenCalled();
+  for (const value of [1, 50]) {
+    await changeNumber(count, String(value));
+    expect(enqueue.disabled).toBe(false);
+    expect(host.querySelector('footer [role=alert]')).toBeNull();
+    expect(host.textContent).toContain(t('gen.bar_total', { targets: 3, count: value, n: 3 * value }));
+    await click(enqueue);
+    expect(confirm).toHaveBeenLastCalledWith(t('gen.confirm_internet', { n: 3 * value, service: 'NovelAI' }));
+    expect(post).toHaveBeenLastCalledWith('/api/works/work/image/jobs', expect.objectContaining({ count: value }));
+  }
+});
+
+it('warns only when multiple copies use a fixed seed from the active service', async () => {
+  sendToGenerate([target('shared')]);
+  await render();
+  const count = box(t('gen.count'));
+  const warning = t('gen.fixed_seed_warning');
+  await changeNumber(box(t('gen.seed')), '0');
+  expect(host.textContent).not.toContain(warning);
+  await changeNumber(count, '2');
+  expect(host.textContent).toContain(warning);
+  await click(button('NovelAI'));
+  expect(host.textContent).not.toContain(warning);
+  await changeNumber(box(t('nai.seed')), '42');
+  expect(host.textContent).toContain(warning);
+  await click(button('PixAI'));
+  expect(host.textContent).not.toContain(warning);
+  await click(button('ComfyUI'));
+  expect(host.textContent).toContain(warning);
+  await changeNumber(box(t('gen.seed')), '-1');
+  expect(host.textContent).not.toContain(warning);
+  await click(button('NovelAI'));
+  await click(button(t('gen.enqueue')));
+  expect(post).toHaveBeenLastCalledWith('/api/works/work/image/jobs', expect.objectContaining({
+    count: 2, service: 'novelai', settings: expect.objectContaining({ seed: 42 }),
+  }));
 });
 
 it('restores target defaults after switching from an explicit common preset to an empty one', async () => {

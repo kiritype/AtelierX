@@ -80,7 +80,7 @@ export default function GenerationInfo({ g, swapped, onSwap }: { g: Generation; 
           )}
         </>
       )}
-      <table className="gen-table small">
+      <table className="metadata-table small">
         <tbody>
           {s.model && row(t('gen.model'), s.model.title ? `${s.model.name} (${s.model.title})` : s.model.name, <Presence item={s.model} />)}
           {s.model?.hash && row(t('gen_info.hash'), s.model.hash)}

@@ -1,7 +1,7 @@
 import PresetModelsButton from './PresetModels';
 import { reconnectSettings } from '../../lib/reconnectSettings';
 import { useQuery } from '@tanstack/react-query';
-import { type ComponentType, useEffect, useMemo, useRef, useState } from 'react';
+import { type ComponentType, useEffect, useId, useMemo, useRef, useState } from 'react';
 import { ApiError, get, post } from '../../api';
 import { t, tm, type ServerMsg } from '../../i18n';
 import { byGroup, fits, visibleFor, type Fragment } from '../../lib/fragments';
@@ -151,7 +151,13 @@ export default function ImageGenerate({ workId, openQueue, openItem, openSetting
     rememberServiceSettings(next);
   };
   const ServicePanel = SERVICE_PANELS[service];
-  const [count, setCount] = useState(1);
+  const [countInput, setCountInput] = useState('1');
+  const countHint = useId();
+  const count = Number(countInput);
+  const countValid = Number.isInteger(count) && count >= 1 && count <= 50;
+  const activeSettings = internet ? (serviceSettings[service] ?? {}) : settings;
+  const seed = activeSettings.seed;
+  const repeatedSeed = countValid && count > 1 && typeof seed === 'number' && Number.isInteger(seed) && seed >= 0;
   const [reviewLlm, setReviewLlm] = useState<LlmOverride | undefined>();
   const [preview, setPreview] = useState<{ results: Composed[]; overrides: Record<string, string> } | null>(null);
   const previewRevision = useRef(0);
@@ -204,7 +210,7 @@ export default function ImageGenerate({ workId, openQueue, openItem, openSetting
     common_ids: chosenCommons,
     ...shotChoiceRequest(shotChoice),
     preset_id: presetId || undefined,
-    settings: internet ? (serviceSettings[service] ?? {}) : settings,
+    settings: activeSettings,
     overrides: single && !mossActive ? overrides : {},
     ...(isMoss ? { moss_layout: mossDoc } : {}),
   });
@@ -261,6 +267,8 @@ export default function ImageGenerate({ workId, openQueue, openItem, openSetting
   const folderOf = createSceneFolderResolver(folders.data ?? []);
   const folderScenes = scenes.filter((item) => !sceneFolder || folderOf(item) === sceneFolder);
   const shownScenes = folderScenes.filter((item) => sceneMatches(item, sceneFilter, compositions.data));
+  const shownSceneIds = new Set(shownScenes.map((scene) => scene.id));
+  const hiddenSceneCount = chosenExpressions.filter((id) => !shownSceneIds.has(id)).length;
   const selectScenes = (items: LibItem[], on: boolean) => {
     const ids = new Set(items.map((item) => item.id));
     setExprs((current) => on ? [...new Set([...current, ...ids])] : current.filter((id) => !ids.has(id)));
@@ -346,6 +354,9 @@ export default function ImageGenerate({ workId, openQueue, openItem, openSetting
             {sceneFolder && !sceneFilter.trim() ? t('scene.select_folder') : t('scene.select_shown')}
           </label>
         </div>
+        {!handed && hiddenSceneCount > 0 && <p role="status" className="warn-text small">
+          {t('gen.hidden_scenes', { n: hiddenSceneCount })}
+        </p>}
         <div className="row" style={{ flexWrap: 'wrap' }}>
           {shownScenes.map((e) => (
             <label key={e.id} className="row" style={{ gap: 4 }}>
@@ -356,7 +367,7 @@ export default function ImageGenerate({ workId, openQueue, openItem, openSetting
         </div>
         </div>}
         {!mossActive && <><div className="section-title">{t('gen.extras')}</div>
-        <ShotResolution service={service} value={internet ? serviceSettings[service] ?? {} : settings}>
+        <ShotResolution service={service} value={activeSettings}>
           {size => <ShotPicker batch value={shotChoice} rules={rules.data} compositions={compositions.data} target={target} {...size} onChange={value => {
             setShotChoice(value);
             setOverrides(({ composition: _composition, ...rest }) => rest);
@@ -455,16 +466,21 @@ export default function ImageGenerate({ workId, openQueue, openItem, openSetting
       <footer className="image-gen-bar row" aria-label={t('gen.execution')}>
         <label className="col" style={{ gap: 2 }}>
           <span className="muted">{t('gen.count')}</span>
-          <input type="number" min={1} max={50} style={{ width: 72 }} value={count} onChange={(e) => setCount(Number(e.target.value))} />
+          <input type="number" min={1} max={50} step={1} style={{ width: 72 }} value={countInput}
+            aria-invalid={!countValid} aria-describedby={!countValid || repeatedSeed ? countHint : undefined}
+            onChange={(e) => setCountInput(e.target.value)} />
         </label>
         <div className="generation-summary grow">
           <span>
             {t('gen.bar_summary', summary)}{' '}
-            <strong>{t('gen.bar_total', { targets: targets.length.toLocaleString(), count, n: (targets.length * count).toLocaleString() })}</strong>
+            {countValid
+              ? <strong>{t('gen.bar_total', { targets: targets.length.toLocaleString(), count, n: (targets.length * count).toLocaleString() })}</strong>
+              : <span id={countHint} role="alert" className="warn-text small">{t('gen.count_range')}</span>}
             {internet && services.data && (services.data.max_images_per_run ? ` · ${t('gen.limit', { limit: services.data.max_images_per_run })}` : ` · ${t('gen.no_limit')}`)}
           </span>
           {isMoss && <span>{t("moss.active_input", { mode: t("moss.mode." + mossDoc.mode) })}</span>}
-          <GenerationResolution service={service} value={internet ? serviceSettings[service] ?? {} : settings} />
+          <GenerationResolution service={service} value={activeSettings} />
+          {repeatedSeed && <span id={countHint} role="status" className="warn-text small">{t('gen.fixed_seed_warning')}</span>}
         </div>
         <button
           disabled={!targets.length || busy || layoutInvalid}
@@ -483,8 +499,9 @@ export default function ImageGenerate({ workId, openQueue, openItem, openSetting
         </button>
         <button
           className="primary"
-          disabled={!targets.length || busy || layoutInvalid || (internet && !serviceInfo?.connected)}
+          disabled={!countValid || !targets.length || busy || layoutInvalid || (internet && !serviceInfo?.connected)}
           onClick={async () => {
+            if (!countValid) return;
             if (internet && !confirm(t('gen.confirm_internet', { n: targets.length * count, service: serviceInfo?.name ?? service }))) return;
             // No cap per request (#209): a large one is confirmed instead.
             if (!internet && targets.length * count > LARGE_REQUEST && !confirm(t('gen.confirm_large', { targets: targets.length.toLocaleString(), count, n: (targets.length * count).toLocaleString() }))) return;

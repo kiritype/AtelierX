@@ -3,7 +3,7 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { beforeEach, afterEach, expect, it, vi } from 'vitest';
-import { get, post, put } from '../../api';
+import { del, get, post, put } from '../../api';
 import { t } from '../../i18n';
 import PresetExplorer from './PresetExplorer';
 import { PRESET_HANDOFF, SINGLE_PRESET_HANDOFF } from '../../lib/presetHandoff';
@@ -44,6 +44,34 @@ it.each(['enter', 'blur'])('saves -1 with confirmation on %s', async trigger => 
   expect(confirm).toHaveBeenCalledWith(t('presets.seed_confirm'));
   expect(put).toHaveBeenCalledWith('/api/image/settings/presets', { preview_seed: -1 });
 });
+it.each([
+  ['Saved style', 'Another', 'Saved style'],
+  ['Shared', 'Shared', 'Shared (12345678a)'],
+  [' ', 'Another', '12345678a'],
+])('confirms deletion of the stored preset %s even after an unsaved rename', async (name, other, label) => {
+  const first = { ...presets[0], name, id: '12345678a' };
+  const second = { ...presets[1], name: other, id: '12345678b' };
+  await act(async () => {
+    qc.setQueryData(['image-presets'], [first, second]);
+    await vi.advanceTimersByTimeAsync(1);
+  });
+  await act(async () => host.querySelector<HTMLElement>('.explorer-card')!.click());
+  const field = host.querySelector<HTMLInputElement>('.explorer-detail input:not([type="number"])')!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, 'Unsaved title');
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const remove = [...host.querySelectorAll<HTMLButtonElement>('.explorer-detail button')].find(b => b.textContent === t('common.delete'))!;
+  vi.mocked(confirm).mockReturnValueOnce(false);
+  await act(async () => remove.click());
+  expect(confirm).toHaveBeenCalledWith(t('presets.delete_confirm', { name: label }));
+  expect(del).not.toHaveBeenCalled();
+  expect(field.value).toBe('Unsaved title');
+  vi.mocked(del).mockResolvedValue([second]);
+  await act(async () => remove.click());
+  expect(del).toHaveBeenCalledExactlyOnceWith('/api/image/presets/' + first.id);
+});
+
 it('reports invalid seed instead of silently discarding it', async () => {
   await edit('-2');
   await act(async () => input().dispatchEvent(new FocusEvent('focusout', { bubbles: true })));

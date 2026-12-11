@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { expect, it, vi } from 'vitest';
 import { get, post } from '../../api';
-import { t } from '../../i18n';
+import { setLanguage, t } from '../../i18n';
 import ImageQueue from './ImageQueue';
 
 vi.mock('../../api', async original => ({ ...await original<typeof import('../../api')>(), get: vi.fn(), post: vi.fn() }));
@@ -38,6 +38,50 @@ it('shows resolved names and keeps job IDs for queue actions', async () => {
   }
 });
 
+
+it.each(['ko', 'en'])('labels mixed jobs without prompt excerpts, empty separators or raw kinds in %s', async language => {
+  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  setLanguage(language);
+  const tagTitle = { key: 'server.tagger.tagging', text: 'Tagging · cat.png', values: { name: 'cat.png' } };
+  const kinds = [
+    { kind: 'single', title: 'private prompt' },
+    { kind: 'single', is_reference: true, expression_name: 'Smile', title: 'private prompt' },
+    { kind: 'tag', title: tagTitle },
+    { kind: 'lab', lab_index: 2, lab_variant: 'private prompt' },
+    { kind: 'style_explorer' },
+  ];
+  const jobs = [
+    ...kinds,
+    ...kinds.map(job => ({ ...job, work_id: 'W001' })),
+    { kind: 'post', post_op: 'upscale', tool_name: 'cat.png' },
+    { kind: 'tag' },
+    { kind: 'other_queue_job' },
+    { kind: 'image', work_id: 'W001', expression_name: 'Smile' },
+  ].map((job, i) => ({ ...job, id: String(i), status: 'queued', created_at: '2026-10-18' }));
+  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  qc.setQueryData(['image-queue'], { paused: false, gpu: { label: '' }, jobs });
+  qc.setQueryData(['works'], { works: [{ id: 'W001', name: 'Demo work' }] });
+  qc.setQueryData(['image-designs', 'W001'], []);
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<QueryClientProvider client={qc}><ImageQueue /></QueryClientProvider>));
+    const titles = [...host.querySelectorAll('.queue-row strong')].map(el => el.textContent);
+    const expected = [
+      t('queue.kind.single'), t('queue.kind.reference') + ' · Smile',
+      t('server.tagger.tagging', { name: 'cat.png' }), t('queue.kind.lab') + ' #2', t('queue.kind.style_explorer'),
+    ];
+    expect(titles.slice(0, 10)).toEqual([...expected, ...expected.map(title => 'Demo work · ' + title)]);
+    expect(titles.slice(10)).toEqual([t('queue.post_op.upscale'), t('queue.kind.tag'), t('queue.kind.image'), 'Demo work']);
+    expect(host.textContent).toContain(t('queue.post_op.upscale') + ' · cat.png');
+    expect(host.textContent).toContain('Demo work · Smile');
+    expect(host.textContent).not.toMatch(/private prompt|style_explorer|other_queue_job|queue\.kind|·\s*·|undefined|null/);
+  } finally {
+    await act(async () => root.unmount());
+    qc.clear();
+    setLanguage('ko');
+  }
+});
 
 it('shows a first-load error and can retry to the normal empty state', async () => {
   (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;

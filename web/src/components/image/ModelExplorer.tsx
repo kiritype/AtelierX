@@ -131,7 +131,7 @@ export default function ModelExplorer() {
         </button>
       </div>
       {chosen.preview && <img className="preset-detail-img" src={previewUrl(chosen)} alt="" />}
-      <table className="gen-table small">
+      <table className="metadata-table small">
         <tbody>
           <tr>
             <th>{t('models.file')}</th>

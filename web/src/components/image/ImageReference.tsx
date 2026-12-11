@@ -111,12 +111,19 @@ function fileData(file: File): Promise<string> {
   });
 }
 
-export default function ImageReference({ workId, openView, openSettings, active = true }: {
+const HISTORY_PAGE_SIZE = 12;
+type ImageReferenceProps = {
   workId?: string;
   openView: (view: ImageView) => void;
   openSettings?: (section?: 'image' | 'install') => void;
   active?: boolean;
-}) {
+};
+
+export default function ImageReference(props: ImageReferenceProps) {
+  return <ReferenceContents key={props.workId} {...props} />;
+}
+
+function ReferenceContents({ workId, openView, openSettings, active = true }: ImageReferenceProps) {
   const id = useId();
   const fileInput = useRef<HTMLInputElement>(null);
   const fileSlot = useRef<ReferenceSlot>('a');
@@ -164,8 +171,11 @@ export default function ImageReference({ workId, openView, openSettings, active 
   });
   const history = runs.data?.runs ?? [];
   const historyEntries = workId ? history : groupHistory(history);
-  const historyPageCount = Math.max(1, Math.ceil(historyEntries.length / 12));
-  const page = workId ? 0 : Math.min(historyPage, historyPageCount - 1);
+  const historyPageCount = Math.max(1, Math.ceil(historyEntries.length / HISTORY_PAGE_SIZE));
+  const page = Math.min(historyPage, historyPageCount - 1);
+  useEffect(() => {
+    if (page !== historyPage) setHistoryPage(page);
+  }, [page, historyPage]);
   const run = history.find(item => item.id === selectedRunId) ?? history[0];
   const busy = !!pendingJob || history.some(working);
   const { family } = draft;
@@ -690,15 +700,16 @@ export default function ImageReference({ workId, openView, openSettings, active 
             {workId && run?.status === 'done' && <div className="single-result-links"><button type="button" className="ghost" onClick={() => openView('gallery')}>{t('image_menu.gallery')}</button></div>}
             {!!history.length && <div className="single-history">
               <h4>{t(workId ? 'single.history' : 'reference.standalone_history')}</h4>
+              {workId && <p className="faint small">{t('reference.work_history_limit', { size: HISTORY_PAGE_SIZE })}</p>}
               <div className="single-history-list">
-                {historyEntries.slice(page * 12, (page + 1) * 12).map(item => 'batchId' in item
+                {historyEntries.slice(page * HISTORY_PAGE_SIZE, (page + 1) * HISTORY_PAGE_SIZE).map(item => 'batchId' in item
                   ? <section key={item.batchId} className="reference-history-batch">
                     <h5>{t('reference.emotions_batch', { count: item.runs[0].reference_batch!.count })}</h5>
                     <div className="single-history-list">{item.runs.map(renderHistoryItem)}</div>
                   </section>
                   : renderHistoryItem(item))}
               </div>
-              {!workId && historyPageCount > 1 && <div className="single-history-pages">
+              {historyPageCount > 1 && <div className="single-history-pages">
                 <button type="button" disabled={page === 0} onClick={() => setHistoryPage(page - 1)}>{t('single.previous_page')}</button>
                 <span>{t('single.history_page', { current: page + 1, total: historyPageCount })}</span>
                 <button type="button" disabled={page + 1 >= historyPageCount} onClick={() => setHistoryPage(page + 1)}>{t('single.next_page')}</button>

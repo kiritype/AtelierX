@@ -3,11 +3,11 @@ import { act } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { get } from '../../api';
+import { get, post } from '../../api';
 import { t } from '../../i18n';
 import ImageGallery from './ImageGallery';
 
-vi.mock('../../api', async (original) => ({ ...await original<typeof import('../../api')>(), get: vi.fn() }));
+vi.mock('../../api', async (original) => ({ ...await original<typeof import('../../api')>(), get: vi.fn(), post: vi.fn() }));
 vi.mock('../Toasts', () => ({ useToast: () => vi.fn() }));
 vi.mock('./DeploymentExport', () => ({ DeploymentExport: ({ scope }: { scope: Record<string, string> }) => <div data-testid="export-scope">{JSON.stringify(scope)}</div> }));
 vi.mock('./DeployUpload', () => ({ DeployUpload: ({ scope }: { scope: Record<string, string> }) => <div data-testid="upload-scope">{JSON.stringify(scope)}</div> }));
@@ -199,6 +199,43 @@ async function openOutfitGallery() {
   await select('unreviewed');
   await select('oldest');
 }
+
+it.each([199, 200, 201])('never truncates %i matching paths when regenerating across pages', async count => {
+  const getFixture = vi.mocked(get).getMockImplementation()!;
+  const paths = Array.from({ length: count }, (_, index) => 'w0/' + index + '.png');
+  vi.mocked(get).mockImplementation(async url => {
+    if (!url.startsWith('/api/image/gallery?')) return getFixture(url);
+    const query = new URL(url, 'http://localhost').searchParams;
+    if (query.get('paths_only') === '1') return { paths };
+    const page = Number(query.get('page'));
+    return { results: paths.slice((page - 1) * 60, page * 60).map(path => image(path, 'w0')),
+      total: count, page, pages: Math.ceil(count / 60), snapshot: 'filtered', newer: 0 };
+  });
+  vi.mocked(post).mockResolvedValue({ count: Math.min(count, 200) });
+  await openOutfitGallery();
+  const button = (key: string) => [...host.querySelectorAll<HTMLButtonElement>('.gallery-toolbar button')]
+    .find(element => element.textContent === t(key))!;
+  await click(button('gallery.select_all'));
+  const all = vi.mocked(get).mock.calls.find(([url]) => url.includes('paths_only=1'))![0];
+  expect(all).toContain('human_status=unreviewed');
+  expect(all).toContain('outfit=o0');
+  expect(host.textContent).toContain(t('gallery.selected', { n: count }));
+  const warning = t('gallery.regenerate_limit', { n: count, limit: 200 });
+  if (count === 201) {
+    expect(host.textContent).toContain(warning);
+    expect(button('gallery.regenerate').disabled).toBe(true);
+    await click(button('gallery.regenerate'));
+    expect(post).not.toHaveBeenCalled();
+    expect(host.querySelector<HTMLInputElement>('.gallery-check')!.checked).toBe(true);
+    await click(host.querySelector<HTMLInputElement>('.gallery-check')!);
+    expect(host.textContent).toContain(t('gallery.selected', { n: 200 }));
+  }
+  expect(host.textContent).not.toContain(warning);
+  expect(post).not.toHaveBeenCalled();
+  expect(button('gallery.regenerate').disabled).toBe(false);
+  await click(button('gallery.regenerate'));
+  expect(post).toHaveBeenCalledExactlyOnceWith('/api/image/gallery/regenerate', { items: count > 200 ? paths.slice(1) : paths });
+});
 
 it.each([1, 60])('adopts the refreshed snapshot and keeps the gallery controls (%s existing images)', async initialCount => {
   const { requests, finishRefresh, notifyNewImages } = mockGalleryRefresh(initialCount);
