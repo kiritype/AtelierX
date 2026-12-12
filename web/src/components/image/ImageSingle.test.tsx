@@ -4,7 +4,7 @@ import { createRoot, type Root } from 'react-dom/client';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { ApiError, get, post, put } from '../../api';
-import { t } from '../../i18n';
+import { setLanguage, t } from '../../i18n';
 import type { PromptSource, SingleRun } from '../../imageTypes';
 import { takeToolHandoff } from '../../lib/toolHandoff';
 import { SINGLE_PRESET_HANDOFF } from '../../lib/presetHandoff';
@@ -641,13 +641,43 @@ it('filters single scenes by folder and tags and never drops scenes whose folder
   }));
 });
 
-it('queues multiple single images, warns on fixed seed, switches batch results, and cancels remaining jobs', async () => {
-  await edit(positive(), 'misty harbor');
-  const countField = host.querySelector<HTMLInputElement>(`input[aria-label="${t('single.count')}"]`)!;
-  const setField = async (input: HTMLInputElement, value: string) => act(async () => {
+async function setField(input: HTMLInputElement, value: string) {
+  await act(async () => {
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(input, value);
     input.dispatchEvent(new Event('input', { bubbles: true }));
   });
+}
+
+it.each(['ko', 'en'])('matches the count and seed guidance in both single generation entry points in %s', async language => {
+  setLanguage(language);
+  try {
+    for (const workId of ['synthetic', undefined]) {
+      await act(async () => root.render(<QueryClientProvider client={qc}>
+        <ImageSingle key={workId ?? 'standalone'} workId={workId} openView={openView} />
+      </QueryClientProvider>));
+      await vi.waitFor(() => expect(positive()).toBeTruthy());
+      await edit(positive(), 'quiet lake');
+      const subtitle = host.querySelector('.single-heading .faint')!.textContent;
+      expect(subtitle).toBe(t(workId ? 'single.subtitle' : 'single.standalone_about'));
+      expect(subtitle).toContain(language === 'ko' ? '1~50' : '1–50');
+      const count = host.querySelector<HTMLInputElement>(`input[aria-label="${t('single.count')}"]`)!;
+      expect([count.min, count.value, count.max]).toEqual(['1', '1', '50']);
+      expect(button(t('single.run')).disabled).toBe(false);
+      await setField(count, '51');
+      expect(host.textContent).toContain(t('single.count_range'));
+      await setField(count, '3');
+      expect(button(t('single.run_count', { n: 3 })).disabled).toBe(false);
+      await setField(host.querySelector<HTMLInputElement>('[data-setting="seed"] input')!, '42');
+      expect(host.textContent).toContain(t('single.fixed_seed_warning'));
+    }
+  } finally {
+    setLanguage('ko');
+  }
+});
+
+it('queues multiple single images, warns on fixed seed, switches batch results, and cancels remaining jobs', async () => {
+  await edit(positive(), 'misty harbor');
+  const countField = host.querySelector<HTMLInputElement>(`input[aria-label="${t('single.count')}"]`)!;
 
   // Invalid count disables run and shows range warning.
   await setField(countField, '0');
@@ -704,10 +734,7 @@ it('queues multiple single images, warns on fixed seed, switches batch results, 
 async function submitBatch(statuses: SingleRun['status'][], total = statuses.length) {
   await edit(positive(), 'winter lake');
   const field = host.querySelector<HTMLInputElement>(`input[aria-label="${t('single.count')}"]`)!;
-  await act(async () => {
-    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, String(total));
-    field.dispatchEvent(new Event('input', { bubbles: true }));
-  });
+  await setField(field, String(total));
   const ids = Array.from({ length: total }, (_, index) => 'batch-' + index);
   vi.mocked(post).mockImplementationOnce(async () => {
     rows = statuses.map((status, i) => ({
