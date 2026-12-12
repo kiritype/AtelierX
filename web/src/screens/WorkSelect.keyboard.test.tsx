@@ -40,3 +40,37 @@ it('exposes separate focusable open and menu buttons for each work', async () =>
     host.remove();
   }
 });
+
+it('keeps restore before permanent deletion and names the target before deleting', async () => {
+  vi.stubGlobal('IS_REACT_ACT_ENVIRONMENT', true);
+  const confirm = vi.fn(() => false);
+  vi.stubGlobal('confirm', confirm);
+  const request = vi.fn();
+  vi.stubGlobal('fetch', request);
+  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  qc.setQueryData(['works'], { works: [] });
+  qc.setQueryData(['ui-state'], {});
+  qc.setQueryData(['data-trash'], [{ id: 'old', paths: ['W005', 'W006'] }]);
+  const host = document.createElement('div');
+  document.body.append(host);
+  const root = createRoot(host);
+  const noop = () => {};
+  try {
+    await act(async () => root.render(<QueryClientProvider client={qc}>
+      <WorkSelect help={{ entries: [], updateAvailable: false, openUpdate: noop }} onOpen={noop} onOpenTools={noop} onBack={noop} onLock={noop} />
+    </QueryClientProvider>));
+    const trash = [...host.querySelectorAll('button')].find(button => button.textContent?.trim() === t('works.trash'))!;
+    await act(async () => trash.click());
+    const actions = [...host.querySelectorAll<HTMLButtonElement>('.dialog .list-row button')];
+    expect(actions.map(button => button.textContent?.trim())).toEqual([t('trash.restore'), t('trash.purge')]);
+    expect(document.activeElement).not.toBe(actions[1]);
+    await act(async () => actions[1].click());
+    expect(confirm).toHaveBeenCalledWith(expect.stringContaining('W005, W006'));
+    expect(request).not.toHaveBeenCalled();
+  } finally {
+    await act(async () => root.unmount());
+    qc.clear();
+    host.remove();
+    vi.unstubAllGlobals();
+  }
+});
