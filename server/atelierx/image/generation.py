@@ -830,7 +830,7 @@ class GenerationMixin:
         job = self.queue.retry(job_id, attach=self.attach_retry)
         return {'ok': True, 'job_id': job['id']}
 
-    def remove_finished(self, job_id=None):
+    def remove_finished(self, job_id=None, expected=None):
         with self.lock:
             explorer = getattr(self, 'explorer', None)
             if explorer:
@@ -842,7 +842,7 @@ class GenerationMixin:
             if was_bulk and not any(j['id'] == job_id for j in self.queue.jobs):
                 removed = 0
             else:
-                removed = self.queue.remove_finished(job_id)
+                removed = self.queue.remove_finished(job_id, expected)
         self.after_remove()
         return {'ok': True, 'removed': removed}
 

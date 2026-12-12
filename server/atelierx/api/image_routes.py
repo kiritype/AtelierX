@@ -588,7 +588,10 @@ async def queue_action(request):
     if action == 'cancel-queued':
         return await call(runtime.cancel_queued)
     if action == 'clear-finished':
-        return await call(runtime.remove_finished)
+        data = await _body(request)
+        if not isinstance(data, dict):
+            raise AppError(Msg('server.request.invalid_json', 'The request body is not valid JSON.'), 400)
+        return await call(runtime.remove_finished, None, data.get('expected'))
     raise AppError(Msg('server.image.unknown_action', 'Unknown action.'), 404)
 
 

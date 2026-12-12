@@ -53,6 +53,43 @@ it.each(['ko', 'en'])('keeps the queue status and actions independent of the lis
   }
 });
 
+it.each(['ko', 'en'])('confirms all cleanable counts and keeps failure removal explicit in %s', async language => {
+  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  setLanguage(language);
+  const confirm = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+  vi.stubGlobal('confirm', confirm);
+  vi.mocked(post).mockReset().mockResolvedValue({});
+  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  const jobs = ['failed', 'interrupted'].map(status => ({ id: 'job-' + status, status, created_at: '2026-12-10' }));
+  const data = { paused: false, gpu: { label: '' }, jobs };
+  qc.setQueryData(['works'], { works: [] });
+  qc.setQueryData(['image-queue'], { ...data, status_counts: { done: 11, cancelled: 2, failed: 1, interrupted: 1 } });
+  vi.mocked(get).mockResolvedValue(data);
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  try {
+    await act(async () => root.render(<QueryClientProvider client={qc}><ImageQueue /></QueryClientProvider>));
+    const clear = [...host.querySelectorAll('button')].find(b => b.textContent === t('queue.clear_finished'))!;
+    expect(host.textContent).toContain(t('queue.hidden_history', { n: 13 }));
+    await act(async () => clear.click());
+    expect(confirm).toHaveBeenCalledWith(t('queue.clear_confirm', { done: 11, cancelled: 2 }));
+    expect(post).not.toHaveBeenCalled();
+    await act(async () => clear.click());
+    expect(post).toHaveBeenCalledWith('/api/image/queue/clear-finished', { expected: { done: 11, cancelled: 2 } });
+    await vi.waitFor(() => expect(clear.disabled).toBe(true));
+    expect(host.querySelectorAll('.queue-row')).toHaveLength(2);
+    const remove = host.querySelector<HTMLButtonElement>(`.status-failed button[aria-label="${t('queue.remove_record')}"]`)!;
+    await act(async () => remove.click());
+    expect(confirm).toHaveBeenLastCalledWith(t('queue.remove_error_confirm'));
+    expect(post).toHaveBeenLastCalledWith('/api/image/jobs/job-failed/remove');
+  } finally {
+    await act(async () => root.unmount());
+    vi.unstubAllGlobals();
+    qc.clear();
+    setLanguage('ko');
+  }
+});
+
 it('shows resolved names and keeps job IDs for queue actions', async () => {
   (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.mocked(get).mockImplementation(async url => {

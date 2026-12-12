@@ -182,6 +182,48 @@ def test_clearing_finished_jobs_and_cancelling_the_waiting_ones(unlocked):
     assert runtime.remove_finished()['removed'] == 3 and runtime.jobs == []
 
 
+def test_bulk_cleanup_counts_hidden_history_and_keeps_retryable_failures(unlocked, monkeypatch):
+    from atelierx.image import job_queue
+
+    runtime = _queued(unlocked, FakeComfy(), count=6)
+    done, cancelled, failed, interrupted, running, waiting = runtime.jobs
+    _run(runtime, done)
+    cancelled['status'] = 'cancelled'
+    failed.update(status='failed', error='synthetic failure')
+    interrupted.update(status='interrupted', error='synthetic interruption')
+    running['status'] = 'running'
+    runtime.persist()
+    monkeypatch.setattr(job_queue, 'FINISHED_SHOWN', 2)
+    endpoint = '/api/image/queue/clear-finished'
+    queue = unlocked.get('/api/image/queue').json()
+    assert len(queue['jobs']) == 4
+    assert queue['status_counts'] == {
+        'done': 1,
+        'cancelled': 1,
+        'failed': 1,
+        'interrupted': 1,
+        'running': 1,
+        'queued': 1,
+    }
+    stale = unlocked.post(endpoint, json={'expected': {'done': 1, 'cancelled': 0}})
+    assert stale.status_code == 409 and stale.json()['error']['key'] == 'server.queue.clear_changed'
+    assert len(runtime.jobs) == 6
+    response = unlocked.post(endpoint, json={'expected': {'done': 1, 'cancelled': 1}})
+    assert response.json()['removed'] == 2
+    assert runtime.jobs == [failed, interrupted, running, waiting]
+    assert unlocked.get(done['image_url']).status_code == 200
+    assert unlocked.post(endpoint).json()['removed'] == 0
+
+    runtime.load_queue()
+    assert runtime.queue.get(failed['id'])['error'] == 'synthetic failure'
+    assert runtime.queue.get(interrupted['id'])['error'] == 'synthetic interruption'
+    assert runtime.retry(failed['id'])['ok']
+    assert unlocked.post(f'/api/image/jobs/{interrupted["id"]}/remove').json()['removed'] == 1
+    assert interrupted['id'] not in runtime.queue.by_id()
+    assert failed['id'] in runtime.queue.by_id()
+    assert unlocked.post(f'/api/image/jobs/{waiting["id"]}/remove').status_code == 400
+
+
 class PaintService(GenerationService):
     """An image service that is not ComfyUI: no GPU turn, answers on the second check."""
 
