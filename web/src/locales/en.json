@@ -918,6 +918,8 @@
   "gallery.select_page": "Select page",
   "gallery.select_all": "Select all matching",
   "gallery.selected": "{n} selected",
+  "gallery.selection_tools": "Image selection",
+  "gallery.batch_actions": "Actions for selected images",
   "gallery.selected_outside": "{n} outside current filters",
   "gallery.keep_matching": "Keep only matching images",
   "gallery.confirm_selection": "Apply “{action}” to all {n} selected images, including those outside the current filters?",

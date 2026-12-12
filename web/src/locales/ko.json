@@ -997,6 +997,8 @@
   "gallery.select_page": "이 페이지 선택",
   "gallery.select_all": "조건에 맞는 것 모두 선택",
   "gallery.selected": "{n}장 선택",
+  "gallery.selection_tools": "이미지 선택",
+  "gallery.batch_actions": "선택한 이미지 일괄 작업",
   "gallery.selected_outside": "필터 밖 {n}장",
   "gallery.keep_matching": "현재 조건만 남기기",
   "gallery.confirm_selection": "필터 밖 이미지를 포함해 선택한 {n}장 전체에 ‘{action}’ 작업을 진행할까요?",
