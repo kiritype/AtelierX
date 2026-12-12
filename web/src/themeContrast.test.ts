@@ -50,8 +50,15 @@ it.each(['light', 'dark'])('keeps badges, suggestions and input boundaries reada
     const palette = getComputedStyle(root);
     const keywords = getComputedStyle(host.querySelector('.chips-input')!);
     check(keywords.borderTopColor, keywords.backgroundColor, 3);
-    for (const token of ['--control-border', '--focus-ring']) {
-      for (const surface of ['--panel', '--panel-2']) check(palette.getPropertyValue(token), palette.getPropertyValue(surface), 3);
+    const color = (name: string) => palette.getPropertyValue('--' + name);
+    for (const surface of ['bg', 'panel', 'panel-2', 'selection-bg', 'hover', 'warning-bg', 'danger-bg', 'success-bg']) {
+      for (const token of ['text', 'text-2', 'text-3']) check(color(token), color(surface));
+      for (const token of ['control-border', 'focus-ring']) check(color(token), color(surface), 3);
+    }
+    check(color('selection-text'), color('selection-bg'));
+    for (const role of ['danger', 'warning', 'success']) {
+      for (const surface of ['panel', 'panel-2', 'hover', role + '-bg']) check(color(role), color(surface));
+      check(color('badge-on-fill'), color(role));
     }
   } finally {
     if (before === undefined) delete root.dataset.theme;

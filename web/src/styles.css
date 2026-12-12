@@ -7,7 +7,7 @@
   --control-border: #817d74;
   --text: #24221e;
   --text-2: #5f5b54;
-  --text-3: #6e6a62;
+  --text-3: #69655e;
   --accent: #3566c8;
   --accent-bg: #e8effc;
   --action-bg: #3b6fd6;
@@ -17,9 +17,9 @@
   --selection-border: var(--accent);
   --selection-text: #315fbd;
   --focus-ring: var(--accent);
-  --danger: #c23b33;
+  --danger: #bc3832;
   --danger-bg: #fbeceb;
-  --warning: #955e08;
+  --warning: #885503;
   --warning-bg: #fdf3e1;
   --success: #287843;
   --success-bg: #e8f5ec;
@@ -58,10 +58,10 @@
   --panel-2: #2b2a27;
   --border: #383632;
   --border-strong: #4a4843;
-  --control-border: #77736b;
+  --control-border: #807c74;
   --text: #e9e6df;
   --text-2: #b3aea5;
-  --text-3: #99948c;
+  --text-3: #a19c94;
   --accent: #7aa2f7;
   --accent-bg: #23304a;
   --selection-text: var(--accent);
@@ -270,7 +270,7 @@ button.start-choice { min-height: 104px; display: flex; align-items: center; gap
 .activity-divider { width: 32px; height: 1px; margin: 6px 0; background: var(--border-strong); flex-shrink: 0; }
 .activity .dot { position: absolute; top: 3px; right: 8px; min-width: 16px; height: 16px; border-radius: 8px;
   background: var(--accent); color: var(--badge-on-fill); font-size: 10px; line-height: 16px; padding: 0 3px; }
-.side { border-right: 1px solid var(--border); background: var(--panel); overflow: auto; min-width: 0; }
+.side { border-right: 1px solid var(--border-strong); background: var(--panel); overflow: auto; min-width: 0; }
 .side-head { display: flex; align-items: center; gap: 2px; min-height: 40px; padding: 4px 6px 4px 12px; font-weight: 700;
   font-size: 13px; color: var(--text-2); border-bottom: 1px solid var(--border); }
 .file-tree-head { container-type: inline-size; flex-wrap: wrap; padding-inline: 5px; justify-content: space-between; }
@@ -292,7 +292,7 @@ button.start-choice { min-height: 104px; display: flex; align-items: center; gap
 .tab .x { border: 0; background: transparent; padding: 2px; color: var(--text-3); display: inline-flex; border-radius: 4px; }
 .tab .x:hover { background: var(--hover); color: var(--text); }
 .tab-body { flex: 1; min-height: 0; overflow: auto; background: var(--panel); }
-.aux { border-left: 1px solid var(--border); background: var(--panel); display: flex; flex-direction: column;
+.aux { border-left: 1px solid var(--border-strong); background: var(--panel); display: flex; flex-direction: column;
   min-width: 0; min-height: 0; }
 .aux-tabs { display: flex; border-bottom: 1px solid var(--border); }
 .aux-tabs button { min-width: 0; border: 0; border-radius: 0; background: transparent; padding: 8px clamp(6px, 1vw, 14px);
@@ -354,7 +354,7 @@ button.start-choice { min-height: 104px; display: flex; align-items: center; gap
 .cm-host .cm-editor { height: 100%; }
 .cm-host .cm-editor.cm-focused { outline: 2px solid var(--accent); outline-offset: -2px; }
 .preview { padding: 18px 28px; font-size: var(--editor-size); line-height: 1.7; max-width: 880px; }
-.banner { padding: 6px 12px; background: var(--warning-bg); color: var(--warning); display: flex; gap: 8px;
+.banner { padding: 6px 12px; background: var(--warning-bg); color: var(--warning); border-inline-start: 3px solid currentColor; display: flex; gap: 8px;
   align-items: center; }
 
 /* lists in panels */
