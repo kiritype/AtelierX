@@ -320,8 +320,8 @@ button.start-choice { min-height: 104px; display: flex; align-items: center; gap
 .character-row:hover .tree-id, .character-row:focus-within .tree-id { display: none; }
 .row-actions button { padding: 1px 6px; font-size: 12px; }
 .tree-row:hover { background: var(--hover); }
-.tree-row.sel { background: var(--accent-bg); color: var(--text); }
-.tree-row.sel .icon { color: var(--accent); }
+.tree-row.sel .icon { color: var(--selection-text); }
+.tree-row[role="treeitem"]:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
 .tree-row.disabled { opacity: .5; }
 .tree-row.file { color: var(--text-3); }
 .tree-row.drop { outline: 1px dashed var(--accent); }
@@ -408,7 +408,7 @@ table.plain td, table.plain th { border-bottom: 1px solid var(--border); padding
 .persona-list { display: flex; flex-direction: column; gap: 2px; border-right: 1px solid var(--border); padding-right: 8px;
   max-height: 60vh; overflow: auto; }
 .persona-list .list-row { text-align: left; border: 0; background: transparent; padding: 6px 8px; border-radius: var(--radius); }
-.persona-list .list-row.on { background: var(--hover); font-weight: 600; }
+.persona-list .list-row:focus-visible { outline-offset: -2px; }
 .persona-form textarea { min-height: 220px; resize: vertical; }
 .test-body { display: grid; grid-template-columns: 1fr 320px; min-height: 0; }
 .test-chat { display: flex; flex-direction: column; gap: 8px; padding: 12px; min-height: 0; max-width: 860px; width: 100%; justify-self: center; }
@@ -462,7 +462,9 @@ table.plain td, table.plain th { border-bottom: 1px solid var(--border); padding
 .skeleton { display: grid; grid-template-columns: minmax(260px, 2fr) 3fr; gap: 12px; min-height: 0; }
 .skeleton-list { border: 1px solid var(--border); border-radius: var(--radius); overflow: auto; max-height: 70vh; }
 .skeleton-list .list-row { cursor: pointer; }
-.skeleton-list .list-row.sel { background: var(--selected); }
+.skeleton-list .list-row:hover { background: var(--hover); }
+.skeleton-list .file-name { min-width: 0; text-align: start; overflow-wrap: anywhere; background: transparent;
+  border: 0; padding: 0; min-height: 0; }
 .skeleton-detail textarea { min-height: 320px; }
 .llm-provider { border: 1px solid var(--border); border-radius: var(--radius); padding: 8px; gap: 6px; }
 .llm-provider > .row > label.grow { min-width: 240px; }
@@ -724,8 +726,9 @@ table.plain td, table.plain th { border-bottom: 1px solid var(--border); padding
 .gallery-cell img { cursor: zoom-in; }
 .gallery-open { display: block; width: 100%; padding: 0; border: 0; background: transparent; color: inherit; text-align: left; }
 .gallery-open .gallery-caption { display: block; }
-.gallery-open:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
-.gallery-cell.selected { border-color: var(--accent); }
+.gallery-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -4px; }
+.gallery-cell.selected { border-color: var(--selection-border); }
+.gallery-cell.selected .gallery-caption { background: var(--selection-bg); color: var(--selection-text); font-weight: 600; }
 .gallery-cell.human-fail img { opacity: .45; }
 .gallery-check { position: absolute; top: 6px; left: 6px; width: 16px; height: 16px; }
 .gallery-badges { position: absolute; top: 4px; right: 4px; display: flex; gap: 3px; }
@@ -834,12 +837,14 @@ table.plain td, table.plain th { border-bottom: 1px solid var(--border); padding
 .service-switch button.unavailable { color: var(--text-3); }
 .tools-tabs button { font-size: 12px; padding: 3px 8px; }
 /* Mark the current location at its leading edge, and active modes along the bottom. */
+.tree-row.sel, .skeleton-list .list-row.sel, .persona-list .list-row.on,
 .image-lib-kinds .tree-row[aria-current], .scene-tree-panel .scene-folder-row[aria-current],
 .image-lib-list .list-row.sel, .tree-link[aria-current] {
   background: var(--selection-bg); color: var(--selection-text); font-weight: 600;
   box-shadow: inset 3px 0 var(--selection-border);
 }
-.image-lib-list .list-row.sel .faint, .tree-link[aria-current] .faint { color: var(--text-2); }
+.tree-row.sel :is(.tree-id, .faint), .list-row.sel .faint, .persona-list .list-row.on .faint,
+.tree-link[aria-current] .faint { color: var(--text-2); }
 .seg button[aria-pressed='true'], .tools-tabs button[aria-pressed='true'], .gallery-toolbar button[aria-expanded='true'] {
   background: var(--selection-bg); color: var(--selection-text); font-weight: 600;
   box-shadow: inset 0 -3px var(--selection-border);

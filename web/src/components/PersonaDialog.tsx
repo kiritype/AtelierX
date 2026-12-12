@@ -120,7 +120,7 @@ export default function PersonaDialog({
       <div className="persona-dialog">
         <div className="persona-list">
           {items.map((p) => (
-            <button key={p.id} className={`list-row${p.id === focus ? ' on' : ''}`} onClick={() => setFocus(p.id)}>
+            <button key={p.id} className={`list-row${p.id === focus ? ' on' : ''}`} aria-current={p.id === focus || undefined} onClick={() => setFocus(p.id)}>
               <span className="grow">{p.name || <span className="faint">{t('persona.unnamed')}</span>}</span>
               {p.id === selectedId && <span className="badge">{t('persona.in_use')}</span>}
             </button>
