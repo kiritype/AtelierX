@@ -700,3 +700,43 @@ it('queues multiple single images, warns on fixed seed, switches batch results, 
   expect(post).toHaveBeenCalledWith('/api/image/jobs/batch-2/cancel');
   expect(post).toHaveBeenCalledWith('/api/image/jobs/batch-3/cancel');
 });
+
+async function submitBatch(statuses: SingleRun['status'][], total = statuses.length) {
+  await edit(positive(), 'winter lake');
+  const field = host.querySelector<HTMLInputElement>(`input[aria-label="${t('single.count')}"]`)!;
+  await act(async () => {
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, String(total));
+    field.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  const ids = Array.from({ length: total }, (_, index) => 'batch-' + index);
+  vi.mocked(post).mockImplementationOnce(async () => {
+    rows = statuses.map((status, i) => ({
+      id: ids[i], status, created_at: '2026-12-09', service: 'comfyui', seed: i, request: null,
+      actual: { positive: 'winter lake', negative: '', settings: {} },
+    }));
+    return { job_id: ids[0], job_ids: ids, count: total };
+  });
+  await click(t('single.run_count', { n: total }));
+  await vi.waitFor(() => expect(host.querySelectorAll('.single-batch-pill')).toHaveLength(total));
+}
+
+it.each([true, false])('separates finished work from successful results (standalone=%s)', async standalone => {
+  if (standalone) await act(async () => root.render(<QueryClientProvider client={qc}><ImageSingle key="solo" openView={openView} /></QueryClientProvider>));
+  await submitBatch(['done', 'done', 'done', 'done', 'done', 'done', 'done', 'failed', 'failed', 'cancelled']);
+  const summary = () => host.querySelector('.single-batch-head [role="status"]')?.textContent;
+  await vi.waitFor(() => expect(summary()).toContain(t('single.batch_finished', { total: 10 })));
+  expect(summary()).toContain('성공 7 · 실패 2 · 취소됨 1');
+  rows = rows.map(row => ({ ...row, status: 'done' }));
+  await act(async () => { await qc.invalidateQueries({ queryKey: ['image-single-runs'] }); });
+  await vi.waitFor(() => expect(summary()).toContain('성공 10'));
+  expect(summary()).not.toContain('실패');
+});
+
+it('keeps unknown and cancelling jobs out of both the processed and cancellable counts', async () => {
+  await submitBatch(['done', 'interrupted', 'cancelling', 'running', 'queued'], 6);
+  const head = () => host.querySelector('.single-batch-head')!;
+  await vi.waitFor(() => expect(head().textContent).toContain(t('single.batch_progress', { done: 2, total: 6 })));
+  expect(head().textContent).toContain('성공 1 · 중단됨 1 · 대기 중 1 · 생성 중 1 · 취소 중 1 · 미확인 1');
+  expect(head().textContent).toContain(t('single.cancel_all', { n: 2 }));
+  expect(host.querySelectorAll('.single-batch-pill:disabled')).toHaveLength(1);
+});
