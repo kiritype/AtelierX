@@ -116,18 +116,29 @@ it('starts app settings in General, opens image settings from a tool, and guards
 
 it('redirects an active legacy explorer tab and removes explorer from Image navigation', async () => {
   vi.mocked(get).mockImplementation(async url => {
+    if (url === '/api/works/story/file?path=chapter.md') {
+      return { path: 'chapter.md', name: 'Chapter', kind: 'main', meta: { kind: 'main' }, body: 'First draft', hash: 'abc' };
+    }
     if (url === '/api/works/story') return { name: 'Story', doc: {}, effective: { linked: [], values: {} }, presets: [] };
     if (url === '/api/ui-state') return { works: { story: {
       tabs: [{ type: 'item', path: 'chapter.md' }, { type: 'image', view: 'explorer' }],
       active: 'image:explorer', pinned: ['image:explorer'],
+      sidebar: { width: 420, collapsed: false },
     } } };
     return [];
   });
   const openTools = vi.fn();
   const host = await render(<WorkWindow workId="story" help={help} onOpenTools={openTools} onLeave={vi.fn()} onLock={vi.fn()} />);
-  await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+  for (let n = 0; n < 80 && !host.querySelector('.meta-bar select'); n++) {
+    await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
+  }
   expect(openTools).toHaveBeenCalledOnce();
   expect([...host.querySelectorAll('.tab-title')].map(tab => tab.textContent)).toEqual(['chapter.md']);
+  const editor = host.querySelector('.meta-bar select');
+  expect(editor).toBeTruthy();
+  await act(async () => { window.dispatchEvent(new Event('resize')); });
+  expect(host.querySelector('.meta-bar select')).toBe(editor);
+  expect(host.querySelector<HTMLElement>('.main')?.style.getPropertyValue('--side')).toBe('420px');
   const imageMenu = [...host.querySelectorAll<HTMLButtonElement>('.menu-title')].find(button => button.textContent === t('menu.image'))!;
   await act(async () => imageMenu.click());
   expect([...host.querySelectorAll('[role="menuitem"]')].some(item => item.textContent === t('image_menu.explorer'))).toBe(false);

@@ -243,10 +243,16 @@ button.start-choice { min-height: 104px; display: flex; align-items: center; gap
 .topbar .title { font-weight: 700; font-size: 15px; padding: 4px 8px; border-radius: var(--radius); cursor: pointer;
   display: inline-flex; align-items: center; gap: 4px; }
 .topbar .title:hover { background: var(--hover); }
-.main { display: grid; grid-template-columns: 64px var(--side, 248px) 1fr var(--aux, 300px); min-height: 0; }
+.main {
+  /* Fit the panels without changing the saved width or unmounting the active editor and agent. */
+  --panel-space: calc(100% - 64px - 456px);
+  --fitted-side: min(var(--side, 248px), max(180px, var(--panel-space) - var(--aux, 300px)));
+  --fitted-aux: clamp(260px, var(--panel-space) - var(--fitted-side), var(--aux, 300px));
+  display: grid; grid-template-columns: 64px var(--fitted-side) minmax(0, 1fr) var(--fitted-aux); min-height: 0;
+}
 .main.image-focus { grid-template-columns: minmax(0, 1fr); }
 .main.image-focus > :is(.activity, .side) { display: none; }
-.main.no-aux:not(.image-focus) { grid-template-columns: 64px var(--side, 248px) 1fr 0; }
+.main.no-aux:not(.image-focus) { grid-template-columns: 64px var(--side, 248px) minmax(0, 1fr) 0; }
 @media (max-width: 1100px) {
   .main.image-generation:not(.image-focus) { grid-template-columns: 64px min(var(--side, 248px), 24vw) minmax(0, 1fr) min(var(--aux, 300px), 24vw); }
   .main.image-generation.no-aux:not(.image-focus) { grid-template-columns: 64px min(var(--side, 248px), 24vw) minmax(0, 1fr) 0; }
@@ -267,6 +273,12 @@ button.start-choice { min-height: 104px; display: flex; align-items: center; gap
 .side { border-right: 1px solid var(--border); background: var(--panel); overflow: auto; min-width: 0; }
 .side-head { display: flex; align-items: center; gap: 2px; min-height: 40px; padding: 4px 6px 4px 12px; font-weight: 700;
   font-size: 13px; color: var(--text-2); border-bottom: 1px solid var(--border); }
+.file-tree-head { container-type: inline-size; flex-wrap: wrap; padding-inline: 5px; justify-content: space-between; }
+.file-tree-head > .grow { padding-inline-start: 6px; }
+@container (max-width: 214px) {
+  .file-tree-head > .grow { flex-basis: 100%; }
+  .file-tree-head > .icon-button { flex: 1; min-width: 0; }
+}
 .editor-area { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .tabs { display: flex; overflow-x: auto; border-bottom: 1px solid var(--border); background: var(--panel-2);
   min-height: 38px; }

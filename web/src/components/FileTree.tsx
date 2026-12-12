@@ -228,7 +228,7 @@ export default function FileTree({
         drop(null, e.dataTransfer.getData('text/x-atelierx-path'), e.dataTransfer.files);
       }}
     >
-      <div className="side-head">
+      <div className="side-head file-tree-head">
         <span className="grow">{t('panel.files')}</span>
         <button data-sidebar-collapse className="ghost icon-button" title={t('tree.collapse_panel')} aria-label={t('tree.collapse_panel')} aria-expanded="true" aria-controls="work-side-panel" onClick={onCollapse}>
           <Icon name="collapse" />
