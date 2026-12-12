@@ -219,6 +219,22 @@ const verdictFilter = async (value: string) => {
   await settle();
 };
 
+it('keeps review and regeneration first and returns focus to page selection after clearing', async () => {
+  await act(async () => root.render(<QueryClientProvider client={qc}>{gallery('w0')}</QueryClientProvider>));
+  await settle();
+  expect(host.querySelector('.gallery-batch-actions')).toBeNull();
+  await click(action('gallery.select_page'));
+  const actions = host.querySelector('.gallery-batch-actions')!;
+  expect([...actions.querySelectorAll('button')].map(button => button.textContent)).toEqual([
+    'gallery.pass', 'gallery.fail', 'gallery.unreview', 'gallery.regenerate', 'gallery.send_to_tools', 'gallery.delete',
+  ].map(key => t(key)));
+  expect(actions.querySelector('.gallery-removal button')).toBe(action('gallery.delete'));
+  action('gallery.clear_selection').focus();
+  await click(action('gallery.clear_selection'));
+  expect(host.querySelector('.gallery-batch-actions')).toBeNull();
+  expect(document.activeElement).toBe(action('gallery.select_page'));
+});
+
 it('distinguishes filtered-out selections from other pages, confirms the scope and trims only on request', async () => {
   const getFixture = vi.mocked(get).getMockImplementation()!;
   const paths = Array.from({ length: 62 }, (_, index) => 'w0/' + index + '.png');
@@ -410,6 +426,7 @@ it.each([199, 200, 201])('never truncates %i matching paths when regenerating ac
   if (count === 201) {
     expect(host.textContent).toContain(warning);
     expect(button('gallery.regenerate').disabled).toBe(true);
+    expect(document.getElementById(button('gallery.regenerate').getAttribute('aria-describedby')!)?.textContent).toBe(warning);
     await click(button('gallery.regenerate'));
     expect(post).not.toHaveBeenCalled();
     expect(host.querySelector<HTMLInputElement>('.gallery-check')!.checked).toBe(true);

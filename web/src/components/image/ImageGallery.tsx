@@ -1,7 +1,7 @@
 import type { DeployCodeTarget } from '../../imageTypes';
 import { submitToolBatch } from '../../lib/toolBatches';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { ApiError, get, post, put, q } from '../../api';
 import { presetFromRecord } from '../../lib/presetFromRecord';
 import { loraLabel } from '../../lib/loraLabel';
@@ -155,6 +155,9 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
   const [collapsedWorks, setCollapsedWorks] = useState<Record<string, boolean>>({});
   const [collapsedCharacters, setCollapsedCharacters] = useState<Record<string, boolean>>({});
   const scrollRef = useRef<HTMLDivElement>(null);
+  const selectPageButton = useRef<HTMLButtonElement>(null);
+  const treeButton = useRef<HTMLButtonElement>(null);
+  const limitId = useId();
   const scrollAnchor = useRef<{ path: string; offset: number } | null>(null);
 
   const params = useMemo(() => {
@@ -434,6 +437,22 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
   const confirmSelection = (action: string) => selectionReady && (!outside || confirm(
     t('gallery.selected_outside', { n: outside }) + '\n' + t('gallery.confirm_selection', { n: chosen.length, action: t(action) }),
   ));
+  const overLimit = chosen.length > REGENERATE_LIMIT;
+  const reduceSelection = (keepMatching: boolean) => {
+    setSelected(new Set(keepMatching ? chosen.filter(path => inside.has(path)) : []));
+    // The button invoking this action disappears from the keyboard navigation order.
+    (selectPageButton.current?.disabled ? treeButton : selectPageButton).current?.focus();
+  };
+  const sendSelection = async () => {
+    if (!confirmSelection('gallery.send_to_tools')) return;
+    try {
+      const result = await submitToolBatch('gallery', { paths: chosen });
+      toast({ text: t('bulk.accepted', { n: result.accepted, id: result.id.slice(0, 8) }), action: { label: t('image_menu.tools'), run: openTools } });
+      qc.invalidateQueries({ queryKey: ['tool-items'] });
+    } catch (err) {
+      fail(err);
+    }
+  };
   const selectAllFiltered = async () => {
     const epoch = ++selectionEpoch.current;
     setSelectingAll(true);
@@ -521,7 +540,7 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
 
       <div className="gallery-main col">
         <div className="gallery-scopebar row">
-          <button onClick={toggleTree} aria-expanded={!treeCollapsed}
+          <button ref={treeButton} onClick={toggleTree} aria-expanded={!treeCollapsed}
             aria-label={t(treeCollapsed ? 'gallery.show_tree' : 'gallery.hide_tree')}
             title={t(treeCollapsed ? 'gallery.show_tree' : 'gallery.hide_tree')}>
             {treeCollapsed ? '▸' : '◂'}
@@ -598,9 +617,9 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
           <button onClick={() => setTrashOpen(true)}>{t('gallery.trash')}</button>
         </div>
 
-        <div className="gallery-toolbar row">
+        <div className="gallery-toolbar row" role="group" aria-label={t('gallery.selection_tools')}>
           <span className="faint">{t('gallery.count', { n: list.data?.total ?? 0 })}</span>
-          <button className="ghost" disabled={!pageReady || !results.length} onClick={() => setSelected(new Set([...selected, ...visiblePaths]))}>
+          <button className="ghost" ref={selectPageButton} disabled={!pageReady || !results.length} onClick={() => setSelected(new Set([...selected, ...visiblePaths]))}>
             {t('gallery.select_page')}
           </button>
           <button className="ghost" disabled={!pageReady || !list.data.total || selectingAll} onClick={selectAllFiltered}>
@@ -612,48 +631,41 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
           </>}
           {selected.size > 0 && (
             <>
-              <strong>{t('gallery.selected', { n: selected.size })}</strong>
+              <div className="gallery-selection-summary row">
+                <strong role="status">{t('gallery.selected', { n: selected.size })}</strong>
+                <button className="ghost" onClick={() => reduceSelection(false)}>{t('gallery.clear_selection')}</button>
+              </div>
               {!selectionReady && (list.isError || (needsPaths && matching.isError) ? <>
                 <span className="warn-text" role="alert">{t('gallery.selection_failed')}</span>
                 <button onClick={() => list.isError ? list.refetch() : matching.refetch()}>{t('common.retry')}</button>
               </> : <span role="status">{t('common.loading')}</span>)}
               {outside > 0 && <>
                 <span className="warn-text" role="status">{t('gallery.selected_outside', { n: outside })}</span>
-                <button onClick={() => setSelected(new Set(chosen.filter(path => inside.has(path))))}>{t('gallery.keep_matching')}</button>
+                <button onClick={() => reduceSelection(true)}>{t('gallery.keep_matching')}</button>
               </>}
-              <button disabled={!selectionReady} onClick={() => confirmSelection('gallery.pass') && review(chosen, 'pass')}>{t('gallery.pass')}</button>
-              <button disabled={!selectionReady} onClick={() => confirmSelection('gallery.fail') && review(chosen, 'fail')}>{t('gallery.fail')}</button>
-              <button disabled={!selectionReady} onClick={() => confirmSelection('gallery.unreview') && review(chosen, 'unreviewed')}>{t('gallery.unreview')}</button>
-              <button disabled={!selectionReady || chosen.length > REGENERATE_LIMIT} onClick={() => confirmSelection('gallery.regenerate') && regenerate(chosen)}>{t('gallery.regenerate')}</button>
-              {chosen.length > REGENERATE_LIMIT && (
-                <span className="warn-text small" role="status">
-                  {t('gallery.regenerate_limit', { n: chosen.length, limit: REGENERATE_LIMIT })}
-                </span>
-              )}
-              {openReference && referencePath && (
-                <button type="button" disabled={!selectionReady} onClick={() => confirmSelection('reference.use_selected') && openReference(referencePath)}>{t('reference.use_selected')}</button>
-              )}
-              <button
-                disabled={!selectionReady}
-                onClick={async () => {
-                  if (!confirmSelection('gallery.send_to_tools')) return;
-                  try {
-                    const result = await submitToolBatch('gallery', { paths: chosen });
-                    toast({ text: t('bulk.accepted', { n: result.accepted, id: result.id.slice(0, 8) }), action: { label: t('image_menu.tools'), run: openTools } });
-                    qc.invalidateQueries({ queryKey: ['tool-items'] });
-                  } catch (err) {
-                    fail(err);
-                  }
-                }}
-              >
-                {t('gallery.send_to_tools')}
-              </button>
-              <button className="danger" disabled={!selectionReady} onClick={() => remove(chosen, outside)}>
-                {t('gallery.delete')}
-              </button>
-              <button className="ghost" onClick={() => setSelected(new Set())}>
-                {t('gallery.clear_selection')}
-              </button>
+              <div className="gallery-batch-actions row" role="group" aria-label={t('gallery.batch_actions')}>
+                <div className="row">
+                  <button disabled={!selectionReady} onClick={() => confirmSelection('gallery.pass') && review(chosen, 'pass')}>{t('gallery.pass')}</button>
+                  <button disabled={!selectionReady} onClick={() => confirmSelection('gallery.fail') && review(chosen, 'fail')}>{t('gallery.fail')}</button>
+                  <button disabled={!selectionReady} onClick={() => confirmSelection('gallery.unreview') && review(chosen, 'unreviewed')}>{t('gallery.unreview')}</button>
+                </div>
+                <button disabled={!selectionReady || overLimit} aria-describedby={overLimit ? limitId : undefined}
+                  onClick={() => confirmSelection('gallery.regenerate') && regenerate(chosen)}>{t('gallery.regenerate')}</button>
+                {overLimit && (
+                  <span className="warn-text small" role="status" id={limitId}>
+                    {t('gallery.regenerate_limit', { n: chosen.length, limit: REGENERATE_LIMIT })}
+                  </span>
+                )}
+                <div className="row">
+                  {openReference && referencePath && (
+                    <button className="ghost" disabled={!selectionReady} onClick={() => confirmSelection('reference.use_selected') && openReference(referencePath)}>{t('reference.use_selected')}</button>
+                  )}
+                  <button className="ghost" disabled={!selectionReady} onClick={sendSelection}>{t('gallery.send_to_tools')}</button>
+                </div>
+                <div className="gallery-removal">
+                  <button className="danger" disabled={!selectionReady} onClick={() => remove(chosen, outside)}>{t('gallery.delete')}</button>
+                </div>
+              </div>
             </>
           )}
         </div>

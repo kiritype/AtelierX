@@ -704,7 +704,7 @@ table.plain td, table.plain th { border-bottom: 1px solid var(--border); padding
 .queue-row.status-failed, .queue-row.status-interrupted { border-color: var(--danger); }
 .queue-row.status-running { border-color: var(--accent); }
 .ok-text { color: var(--success); }
-.gallery { display: grid; grid-template-columns: 220px minmax(0, 1fr); height: 100%; min-height: 0; }
+.gallery { display: grid; grid-template-columns: min(220px, 28%) minmax(0, 1fr); height: 100%; min-height: 0; }
 .gallery.tree-collapsed { grid-template-columns: minmax(0, 1fr); }
 .gallery-tree { border-right: 1px solid var(--border); overflow: auto; gap: 1px; }
 .gallery-tree-row { display: flex; align-items: center; min-width: 0; }
@@ -716,9 +716,15 @@ table.plain td, table.plain th { border-bottom: 1px solid var(--border); padding
 /* flex-shrink: 0 — in a scrolling column list the list scrolls instead of squeezing the rows (overflow: hidden lets them shrink, #149). */
 .tree-link { border: 0; background: transparent; text-align: left; padding: 3px 6px; border-radius: 4px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; flex-shrink: 0; }
 .tree-link:hover { background: var(--panel-2); }
-.gallery-main { min-height: 0; overflow: hidden; gap: 0; }
-.gallery-scroll { flex: 1; min-height: 0; overflow: auto; }
-.gallery-toolbar { padding: 6px 10px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.gallery-main { min-height: 0; overflow: auto; gap: 0; }
+.gallery-scroll { flex: 1; min-height: min(180px, 50%); overflow: auto; }
+.gallery-toolbar { flex: none; padding: 6px 10px; border-bottom: 1px solid var(--border); flex-wrap: wrap; }
+.gallery-toolbar select, .gallery-toolbar button { max-width: 100%; }
+.gallery-toolbar button { white-space: normal; overflow-wrap: anywhere; }
+.gallery-selection-summary { flex-wrap: wrap; color: var(--selection-text); background: var(--selection-bg); border-radius: var(--radius); padding-inline-start: 10px; }
+.gallery-batch-actions { flex-basis: 100%; }
+.gallery-batch-actions, .gallery-batch-actions .row { flex-wrap: wrap; min-width: 0; }
+.gallery-removal { margin-inline-start: auto; border-inline-start: 1px solid var(--border-strong); padding-inline-start: 12px; }
 .gallery-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; padding: 10px; }
 .gallery-cell { position: relative; border: 2px solid transparent; border-radius: 6px; background: var(--panel-2); overflow: hidden; }
 .gallery-cell img { cursor: zoom-in; }
