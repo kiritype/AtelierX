@@ -118,6 +118,14 @@ it('keeps F5 and the work exit dialog independent, and leaves desktop prompts to
   await click('.test-button');
   await click('.topbar .title');
   expect(host.querySelector('.dialog')?.textContent).toContain(t('leave.title'));
+  for (const key of ['F5', 'p', 'w', 'f']) {
+    const event = new KeyboardEvent('keydown', { key, ctrlKey: key !== 'F5', shiftKey: key === 'f', bubbles: true, cancelable: true });
+    await act(async () => { document.activeElement!.dispatchEvent(event); });
+    expect(event.defaultPrevented).toBe(true);
+    expect(host.querySelector('.test-button')?.textContent).not.toContain(t('test.back'));
+    expect(host.querySelectorAll('.overlay')).toHaveLength(1);
+    expect(host.querySelectorAll('[role="tab"]')).toHaveLength(2);
+  }
   expect(confirm).not.toHaveBeenCalled();
   // The native bridge can arrive after the page and the first edit.
   vi.stubGlobal('pywebview', { api: { update_restart_token: vi.fn() } });
