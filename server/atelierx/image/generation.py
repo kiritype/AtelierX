@@ -24,7 +24,7 @@ from .comments import strip_text
 from .compose import Composer, _join
 from .prompt_sources import combine_sources, normalize_sources
 from .services import ResultPending
-from .util import atomic_json, code, now, replace_file
+from .util import atomic_json, code, long_path, now, replace_file
 from .workflow import DEFAULTS as COMFY_DEFAULTS
 from .workflow import build_ui_workflow, pipeline_stages, validate_settings
 
@@ -961,10 +961,12 @@ class GenerationMixin:
         info.add_text(
             'atelierx', json.dumps({k: v for k, v in metadata.items() if k != 'workflow'}, ensure_ascii=False)
         )
-        temp = path.with_suffix('.png.tmp')
+        # Keep the gallery-relative path unchanged while writing the longer temporary names.
+        target = long_path(path)
+        temp = target.with_suffix('.png.tmp')
         image.save(temp, format='PNG', pnginfo=info, compress_level=6)
-        atomic_json(path.with_suffix('.json'), metadata)
-        replace_file(temp, path)
+        atomic_json(target.with_suffix('.json'), metadata)
+        replace_file(temp, target)
         preview = job.get('preset_preview')
         if preview:
             # A style preset's preview (#169): the lab image stays; a WebP copy goes next to the preset.

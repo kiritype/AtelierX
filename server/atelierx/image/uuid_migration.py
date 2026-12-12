@@ -168,7 +168,7 @@ def _default_uuid(paths, kind, ident):
 
 
 def _journal_dir(paths):
-    return paths.state / 'image' / 'uuid-migration'
+    return long_path(paths.state / 'image' / 'uuid-migration')
 
 
 def recover(paths):
@@ -560,7 +560,7 @@ class FileCheckpoint:
 
     def __init__(self, paths, targets):
         self.root = paths.root.resolve()
-        self.folder = long_path(_journal_dir(paths) / 'operations' / uuid.uuid4().hex)
+        self.folder = _journal_dir(paths) / 'operations' / uuid.uuid4().hex
         self.entries = []
         self.folder.mkdir(parents=True)
         try:
