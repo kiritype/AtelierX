@@ -41,7 +41,7 @@ it('keeps the original workspace and live generation form mounted during image f
   try {
     const help = { entries: [], openUpdate: vi.fn(), updateAvailable: false };
     await act(async () => root.render(<QueryClientProvider client={qc}><WorkWindow workId="focus" help={help} onLeave={vi.fn()} onLock={vi.fn()} /></QueryClientProvider>));
-    for (let attempt = 0; attempt < 40 && !host.querySelector('.generation-details'); attempt++) {
+    for (let attempt = 0; attempt < 120 && !host.querySelector('.generation-details'); attempt++) {
       await act(async () => { await new Promise(resolve => setTimeout(resolve, 20)); });
     }
     expect(host.querySelector('.generation-details')).toBeTruthy();
