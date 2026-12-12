@@ -193,10 +193,23 @@ h1, h2, h3 { font-weight: 600; margin: 0; }
   min-width: 420px; max-width: 640px; display: flex; flex-direction: column; gap: 12px; }
 .dialog label { display: flex; flex-direction: column; gap: 4px; color: var(--text-2); font-size: 12px; }
 .dialog .actions { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: var(--control-gap); }
+.dialog[aria-modal="true"] { min-width: min(420px, 94vw); max-width: min(640px, 94vw); max-height: 92vh; overflow: auto; }
+.dialog[aria-modal="true"] > .actions { padding-top: 12px; border-top: 1px solid var(--border); }
+.dialog > .actions > button { max-width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.dialog > .actions > .danger { margin-inline-start: var(--control-gap); }
 
 /* work select */
 .select-page { max-width: 980px; margin: 0 auto; padding: 24px; display: flex; flex-direction: column; gap: 16px; }
 .work-actions > input { flex: 1 1 180px; min-width: min(100%, 180px); }
+.work-actions > .primary { margin-inline-start: auto; }
+.work-trash-row { flex-wrap: wrap; gap: 8px 16px; }
+.work-trash-row > .grow { flex: 1 1 180px; overflow-wrap: anywhere; }
+.work-trash-row .faint { display: block; font-size: 12px; }
+.work-trash-row button { flex: none; }
+@media (max-width: 550px) {
+  .work-trash-row > .grow { flex-basis: 100%; }
+  .work-trash-row > .danger { margin-inline-start: auto; }
+}
 .start-screen h1 { margin: 20px 0 0; font-size: 24px; }
 .start-choices { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 260px), 1fr)); gap: 12px; }
 button.start-choice { min-height: 104px; display: flex; align-items: center; gap: 16px; padding: 20px;

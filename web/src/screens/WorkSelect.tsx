@@ -381,7 +381,7 @@ function WorksTrashDialog({ onClose, onChanged }: { onClose: () => void; onChang
     onChanged();
   };
   return (
-    <Dialog title={t('works.trash')} onClose={onClose}>
+    <Dialog title={t('works.trash')} onClose={onClose} closeLabel={t('common.close')}>
       {(trash.isPending || trash.isFetching) && <div role="status" className="empty">{t('common.loading')}</div>}
       {trash.isError && !trash.isFetching && (
         <div className="empty">
@@ -391,11 +391,12 @@ function WorksTrashDialog({ onClose, onChanged }: { onClose: () => void; onChang
       )}
       {trash.isSuccess && !trash.isFetching && trash.data.length === 0 && <div className="empty">{t('trash.empty')}</div>}
       {(trash.data ?? []).map((entry) => (
-        <div key={entry.id} className="list-row">
+        <div key={entry.id} className="list-row work-trash-row">
           <span className="grow">
             {entry.paths.join(', ')} <span className="faint">{entry.deleted_at?.slice(0, 16)}</span>
           </span>
           <button
+            type="button"
             disabled={stale}
             onClick={async () => {
               await post(`/api/trash/${entry.id}/restore`);
@@ -405,15 +406,16 @@ function WorksTrashDialog({ onClose, onChanged }: { onClose: () => void; onChang
             {t('trash.restore')}
           </button>
           <button
-            className="danger"
+            type="button"
+            className="danger ghost with-icon"
             disabled={stale}
             onClick={async () => {
-              if (!confirm(t('trash.purge_confirm'))) return;
+              if (!confirm(entry.paths.join(', ') + '\n\n' + t('trash.purge_confirm'))) return;
               await del(`/api/trash/${entry.id}`);
               reload();
             }}
           >
-            {t('trash.purge')}
+            <Icon name="trash" size={15} />{t('trash.purge')}
           </button>
         </div>
       ))}

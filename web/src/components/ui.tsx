@@ -79,7 +79,7 @@ export function Dialog({
         <h3>{title}</h3>
         {children}
         <div className="actions">
-          <button onClick={onClose}>{closeLabel ?? t('common.cancel')}</button>
+          <button type="button" className={actions ? 'ghost' : undefined} onClick={onClose}>{closeLabel ?? t('common.cancel')}</button>
           {actions}
         </div>
       </div>
