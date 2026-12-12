@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
-import { get } from '../api';
+import { get, post } from '../api';
 import { t } from '../i18n';
 import { postStream } from '../lib/stream';
 import AgentPanel from './AgentPanel';
@@ -59,6 +59,38 @@ afterEach(async () => {
   qc.clear();
   vi.clearAllMocks();
   vi.unstubAllGlobals();
+});
+
+it('previews omitted bodies by full path and counts dropped messages only when present', async () => {
+  vi.useFakeTimers();
+  const omitted = ['one/file.md', 'two/file.md', 'very-long/'.repeat(16) + 'file.md'];
+  const summary = { tokens: 450, budget: 500, files: 1 };
+  vi.mocked(post)
+    .mockResolvedValueOnce({ ...summary, omitted, history_dropped: 3 })
+    .mockResolvedValueOnce({ ...summary, omitted: [], history_dropped: 0 })
+    .mockRejectedValueOnce(new Error('offline'));
+  try {
+    await type('check');
+    await act(async () => vi.advanceTimersByTimeAsync(400));
+    const details = host.querySelector<HTMLDetailsElement>('.agent-omitted')!;
+    expect(details.querySelector('summary')?.textContent).toBe(t('agent.omitted', { n: 3 }));
+    await act(async () => details.querySelector('summary')!.click());
+    const list = details.querySelector('ul')!;
+    list.focus();
+    expect(document.activeElement).toBe(list);
+    expect([...list.children].map(item => item.textContent)).toEqual(omitted);
+    expect(host.textContent).toContain(t('agent.history_dropped', { n: 3 }));
+    await click(t('agent.attach_file'));
+    await act(async () => vi.advanceTimersByTimeAsync(400));
+    expect(host.querySelector('.agent-omitted')).toBeNull();
+    expect(host.querySelector('.agent-input .warn-text')).toBeNull();
+    expect(host.textContent).toContain(t('agent.budget', summary));
+    await choose('b');
+    await act(async () => vi.advanceTimersByTimeAsync(400));
+    expect(host.textContent).not.toContain(t('agent.budget', summary));
+  } finally {
+    vi.useRealTimers();
+  }
 });
 
 it.each([[true, true], [true, false], [false, true], [false, false]])(

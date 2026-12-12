@@ -923,7 +923,9 @@ a.button.disabled { opacity: .5; pointer-events: none; }
 .agent-input { display: flex; flex-direction: column; gap: 4px; border-top: 1px solid var(--border); padding-top: 6px; }
 .agent-input textarea { resize: vertical; min-height: 56px; }
 .agent-input .chip button { padding: 0 4px; margin-left: 2px; }
-.agent-llm summary { cursor: pointer; }
+.agent-llm summary, .agent-omitted summary { cursor: pointer; }
+.agent-omitted ul { max-height: 8rem; overflow: auto; overflow-wrap: anywhere; padding-left: 20px; margin: 4px 2px; }
+.agent-omitted :is(summary, ul):focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
 .proposal-card { border: 1px solid var(--border); border-radius: var(--radius); padding: 6px 8px; margin: 6px 0; background: var(--panel);
   display: flex; flex-direction: column; gap: 4px; }
 .proposal-card strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

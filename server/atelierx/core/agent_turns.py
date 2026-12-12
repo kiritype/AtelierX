@@ -25,7 +25,7 @@ def prepare(work, paths, llm, presets, sid, data):
         effective,
         effective['linked'],
         session,
-        str(data.get('message') or ''),
+        str(data.get('message') or '').strip(),
         attachments,
         agent.context_budget(provider, model, llm.doc().get('context_cap')),
     )

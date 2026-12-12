@@ -343,7 +343,17 @@ export default function AgentPanel({
             {preview && (
               <div className={`small ${preview.tokens > preview.budget ? 'warn-text' : 'faint'}`}>
                 {t('agent.budget', { files: preview.files, tokens: preview.tokens.toLocaleString(), budget: preview.budget.toLocaleString() })}
-                {preview.omitted.length > 0 && <span className="warn-text"> · {t('agent.omitted', { n: preview.omitted.length })}</span>}
+                {preview.omitted.length > 0 && (
+                  <details className="agent-omitted">
+                    <summary className="warn-text">{t('agent.omitted', { n: preview.omitted.length })}</summary>
+                    <ul tabIndex={0} aria-label={t('agent.omitted', { n: preview.omitted.length })}>
+                      {preview.omitted.map(path => <li key={path}>{path}</li>)}
+                    </ul>
+                  </details>
+                )}
+                {preview.history_dropped > 0 && (
+                  <div className="warn-text">{t('agent.history_dropped', { n: preview.history_dropped })}</div>
+                )}
                 {!!preview.guidelines?.length && (
                   <div title={t('agent.guidelines_help')}>
                     {t('agent.guidelines')}{' '}

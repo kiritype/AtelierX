@@ -232,6 +232,24 @@ def test_reading_proposals(unlocked):
     )
 
 
+def test_budget_preview_matches_the_mock_request_when_bodies_and_history_are_omitted(unlocked, monkeypatch):
+    c = unlocked
+    wid = _work(c)
+    sessions = f'/api/works/{wid}/agent/sessions'
+    sid = c.post(sessions, json={'mode': 'free', 'scope': {'kind': 'work'}}).json()['id']
+    c.post(f'{sessions}/{sid}/send', json={'message': '앞선 요청'}).raise_for_status()
+    monkeypatch.setattr(agent, 'context_budget', lambda *_: 1)
+    data = {
+        'message': '확인',
+        'attachments': [{'path': '인물/윤하람.md', 'from': 1, 'to': 1, 'text': '첨부'}],
+    }
+    preview = c.post(f'{sessions}/{sid}/preview', json={**data, 'message': '    확인    '}).json()
+    assert '인물/윤하람.md' in preview['omitted']
+    assert preview['history_dropped'] == 2
+    context = json.loads(_events(c.post(f'{sessions}/{sid}/send', json=data))[0][1])
+    assert context == {**preview, 'turn': 4}
+
+
 def test_bodies_that_do_not_fit_the_budget_stay_in_the_listing_only(unlocked, paths):
     c = unlocked
     wid = _work(c)
