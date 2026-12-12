@@ -129,7 +129,18 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
   });
   const [page, setPage] = useState(1);
   const [snapshot, setSnapshot] = useState('');
-  const [selected, setSelected] = useState<Set<string>>(new Set());
+  const [selected, setSelectedPaths] = useState<Set<string>>(new Set());
+  const [selectingAll, setSelectingAll] = useState(false);
+  const selectionEpoch = useRef(0);
+  const cancelSelectAll = () => {
+    selectionEpoch.current += 1;
+    setSelectingAll(false);
+  };
+  const setSelected = (next: Set<string>) => {
+    cancelSelectAll();
+    setSelectedPaths(next);
+  };
+  useEffect(() => () => { selectionEpoch.current += 1; }, []);
   const [active, setActive] = useState<ActiveImage | null>(null);
   const { drafts, editorFor } = useNoteDrafts();
   const activeRef = useRef<ActiveImage | null>(null);
@@ -304,6 +315,7 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
     return result;
   };
   const refresh = () => {
+    cancelSelectAll();
     setSnapshot('');
     qc.invalidateQueries({ queryKey: ['gallery'] });
   };
@@ -327,6 +339,7 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
     setSelected(new Set());
   };
   const changeFilter = (patch: Partial<typeof filters>) => {
+    cancelSelectAll();
     closeDetail();
     setFilters({ ...filters, ...patch });
     setPage(1);
@@ -411,17 +424,22 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
   };
   const matching = useQuery({ ...pathQuery, enabled: needsPaths, staleTime: 5000, refetchInterval: 5000 });
   const matchedPaths = useMemo(() => new Set(matching.data), [matching.data]);
-  const selectionReady = pageReady && (!needsPaths || matching.isSuccess);
+  const selectionReady = pageReady && !selectingAll && (!needsPaths || matching.isSuccess);
   const inside = needsPaths ? matchedPaths : visiblePaths;
   const outside = selectionReady ? chosen.reduce((n, path) => n + Number(!inside.has(path)), 0) : 0;
   const confirmSelection = (action: string) => selectionReady && (!outside || confirm(
     t('gallery.selected_outside', { n: outside }) + '\n' + t('gallery.confirm_selection', { n: chosen.length, action: t(action) }),
   ));
   const selectAllFiltered = async () => {
+    const epoch = ++selectionEpoch.current;
+    setSelectingAll(true);
     try {
-      setSelected(new Set(await qc.fetchQuery({ ...pathQuery, staleTime: 0 })));
+      const paths = await qc.fetchQuery({ ...pathQuery, staleTime: 0 });
+      if (selectionEpoch.current === epoch) setSelectedPaths(new Set(paths));
     } catch (error) {
-      fail(error);
+      if (selectionEpoch.current === epoch) fail(error);
+    } finally {
+      if (selectionEpoch.current === epoch) setSelectingAll(false);
     }
   };
   const isWorkImage = (path: string) => path.startsWith(workId + '/') || path.startsWith('_single/' + workId + '/');
@@ -581,9 +599,13 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
           <button className="ghost" disabled={!pageReady || !results.length} onClick={() => setSelected(new Set([...selected, ...visiblePaths]))}>
             {t('gallery.select_page')}
           </button>
-          <button className="ghost" disabled={!pageReady || !list.data.total} onClick={selectAllFiltered}>
+          <button className="ghost" disabled={!pageReady || !list.data.total || selectingAll} onClick={selectAllFiltered}>
             {t('gallery.select_all')}
           </button>
+          {selectingAll && !selected.size && <>
+            <span role="status">{t('common.loading')}</span>
+            <button className="ghost" onClick={cancelSelectAll}>{t('common.cancel')}</button>
+          </>}
           {selected.size > 0 && (
             <>
               <strong>{t('gallery.selected', { n: selected.size })}</strong>

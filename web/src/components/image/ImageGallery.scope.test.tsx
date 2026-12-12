@@ -272,6 +272,39 @@ it('distinguishes filtered-out selections from other pages, confirms the scope a
   }
 });
 
+it.each(['filter', 'work', 'clear'])('ignores late select-all results after a %s change', async change => {
+  const getFixture = vi.mocked(get).getMockImplementation()!;
+  let release!: () => void;
+  const pending = new Promise<void>(resolve => { release = resolve; });
+  vi.mocked(get).mockImplementation(async url => {
+    if (!url.startsWith('/api/image/gallery?')) return getFixture(url);
+    const query = new URL(url, 'http://localhost').searchParams;
+    const path = query.has('human_status') ? 'w0/new.png' : 'w0/old.png';
+    if (query.has('paths_only')) {
+      if (path === 'w0/old.png') await pending;
+      return { paths: [path] };
+    }
+    return { results: [image(path, 'w0')], total: 1, pages: 1, page: 1, snapshot: 'test', newer: 0 };
+  });
+  await act(async () => root.render(<QueryClientProvider client={qc}>{gallery('w0')}</QueryClientProvider>));
+  await settle();
+  await click(action('gallery.select_page'));
+  await click(action('gallery.select_all'));
+  expect(vi.mocked(get).mock.calls.some(([url]) => url.includes('paths_only=1'))).toBe(true);
+  if (change === 'filter') {
+    await verdictFilter('unreviewed');
+    await click(action('gallery.select_all'));
+  } else if (change === 'work') {
+    await click(host.querySelector<HTMLButtonElement>('.gallery-tree .tree-link')!);
+  } else {
+    await click(action('gallery.clear_selection'));
+  }
+  await act(async () => release());
+  await settle();
+  expect(host.querySelector<HTMLInputElement>('.gallery-check')!.checked).toBe(change === 'filter');
+  expect(!!action('gallery.clear_selection')).toBe(change === 'filter');
+});
+
 it('blocks actions while checking an off-page selection and retries a failed lookup', async () => {
   const getFixture = vi.mocked(get).getMockImplementation()!;
   let online = false;
