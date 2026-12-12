@@ -84,12 +84,16 @@ export type DraftSummary = { id: string; kind: string; target: { path?: string; 
 // GET /api/works/{wid}/snapshots (09-snapshots); a release mark keeps the snapshot from pruning.
 export type SnapshotSummary = {
   id: string;
+  parent?: string | null;
   reason: string;
   label?: string | null;
   created_at: string;
   release?: { note: string; at: string } | null;
   file_count: number;
 };
+
+export type SnapshotChange = { path: string; change: 'added' | 'deleted' | 'modified' };
+export type SnapshotFile = { snapshot: string | null; current?: string | null; parent?: string | null; binary?: boolean };
 
 // GET /api/works/{wid}/trash and /api/trash: one deleted bundle.
 export type TrashBundle = { id: string; paths: string[]; deleted_at: string };
