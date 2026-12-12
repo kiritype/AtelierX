@@ -365,19 +365,28 @@ function SamplesDialog({ onClose, onInstalled }: { onClose: () => void; onInstal
 function WorksTrashDialog({ onClose, onChanged }: { onClose: () => void; onChanged: () => void }) {
   const qc = useQueryClient();
   const trash = useQuery<TrashBundle[]>({ queryKey: ['data-trash'], queryFn: () => get('/api/trash') });
+  const stale = trash.isError || trash.isFetching;
   const reload = () => {
     qc.invalidateQueries({ queryKey: ['data-trash'] });
     onChanged();
   };
   return (
     <Dialog title={t('works.trash')} onClose={onClose}>
-      {(trash.data ?? []).length === 0 && <div className="empty">{t('trash.empty')}</div>}
+      {(trash.isPending || trash.isFetching) && <div role="status" className="empty">{t('common.loading')}</div>}
+      {trash.isError && !trash.isFetching && (
+        <div className="empty">
+          <p className="error-text" role="alert">{t(trash.data?.length ? 'trash.refresh_failed' : 'trash.load_failed')}</p>
+          <button type="button" onClick={() => void trash.refetch()}>{t('common.retry')}</button>
+        </div>
+      )}
+      {trash.isSuccess && !trash.isFetching && trash.data.length === 0 && <div className="empty">{t('trash.empty')}</div>}
       {(trash.data ?? []).map((entry) => (
         <div key={entry.id} className="list-row">
           <span className="grow">
             {entry.paths.join(', ')} <span className="faint">{entry.deleted_at?.slice(0, 16)}</span>
           </span>
           <button
+            disabled={stale}
             onClick={async () => {
               await post(`/api/trash/${entry.id}/restore`);
               reload();
@@ -387,6 +396,7 @@ function WorksTrashDialog({ onClose, onChanged }: { onClose: () => void; onChang
           </button>
           <button
             className="danger"
+            disabled={stale}
             onClick={async () => {
               if (!confirm(t('trash.purge_confirm'))) return;
               await del(`/api/trash/${entry.id}`);

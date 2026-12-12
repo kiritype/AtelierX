@@ -338,6 +338,8 @@
   "status.saved": "Saved",
   "status.unsaved": "Unsaved",
   "trash.empty": "Trash is empty.",
+  "trash.load_failed": "Could not load the works trash.",
+  "trash.refresh_failed": "Could not refresh the trash. The previous list is shown. Retry before restoring or deleting a work.",
   "trash.empty_all": "Empty trash",
   "trash.empty_confirm": "Everything in the trash will be deleted for good. This cannot be undone. Continue?",
   "trash.purge": "Delete for good",

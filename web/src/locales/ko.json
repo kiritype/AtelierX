@@ -344,6 +344,8 @@
   "status.saved": "저장됨",
   "status.unsaved": "저장 안 됨",
   "trash.empty": "휴지통이 비어 있습니다.",
+  "trash.load_failed": "작품 휴지통을 불러오지 못했습니다.",
+  "trash.refresh_failed": "휴지통을 새로 고치지 못해 이전 목록을 표시합니다. 다시 불러온 뒤 복원하거나 삭제하세요.",
   "trash.empty_all": "휴지통 비우기",
   "trash.empty_confirm": "휴지통의 모든 항목을 완전히 지웁니다. 되돌릴 수 없습니다. 계속할까요?",
   "trash.purge": "완전 삭제",
