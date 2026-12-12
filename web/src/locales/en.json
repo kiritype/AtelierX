@@ -1796,6 +1796,8 @@
   "agent.attach_file": "Attach current file",
   "agent.attach_file_hint": "Attach the whole open file to this message.",
   "agent.send": "Send",
+  "agent.saved_drafts": "Saved drafts ({n})",
+  "agent.load_draft": "Load into composer",
   "agent.connection": "Connection and model",
   "agent.cut_off": "The answer was cut off at the length limit. Try sending \"continue\".",
   "agent.new_file": "New file",
