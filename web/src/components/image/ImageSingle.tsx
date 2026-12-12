@@ -11,6 +11,7 @@ import { settingsFromPreset } from '../../lib/presetSettings';
 import { SINGLE_PRESET_HANDOFF } from '../../lib/presetHandoff';
 import { fits } from '../../lib/fragments';
 import { useUnsaved } from '../Unsaved';
+import { cancellable, finished, unfinished } from '../../lib/lifecycle';
 import { Loading } from '../ui';
 import type { ImageServices } from '../ImageServiceSettings';
 import GenSettings, { FAMILY_DEFAULTS, useCatalog, type GenerationSettings } from './GenSettings';
@@ -53,7 +54,16 @@ function readDraft(work?: string): Draft {
       settings: Object.fromEntries(Object.entries(fallback.settings).map(([key, value]) => [key, { ...value, ...saved.settings?.[key as Service] }])) as Draft['settings'] };
   } catch { return fallback; }
 }
-const active = (run: SingleRun | undefined) => !!run && ['queued', 'running', 'cancelling'].includes(run.status);
+const active = (run: SingleRun | undefined) => unfinished(run?.status);
+function batchProgress(runs: SingleRun[], total: number) {
+  const counts = { done: 0, failed: 0, cancelled: 0, interrupted: 0, queued: 0, running: 0, cancelling: 0, unknown: total - runs.length };
+  for (const run of runs) counts[run.status]++;
+  const done = runs.filter(run => finished(run.status)).length;
+  const title = done === total ? t('single.batch_finished', { total }) : t('single.batch_progress', { done, total });
+  const details = Object.entries(counts).filter(([, n]) => n > 0)
+    .map(([status, n]) => t('single.batch_count', { state: t(status === 'done' ? 'single.success' : 'single.state.' + status), n }));
+  return [title, ...details].join(' · ');
+}
 const filenameOf = (run: SingleRun) => run.path?.split('/').pop() || `${run.id}.png`;
 const localTime = (value: string) => {
   const date = new Date(value);
@@ -115,8 +125,8 @@ export default function ImageSingle({ workId, openView, openSettings, active: sc
   const countValid = Number.isInteger(parsedCount) && parsedCount >= 1 && parsedCount <= 50;
   const count = countValid ? parsedCount : 1;
   const batchRuns = batchIds.map(bid => history.find(r => r.id === bid)).filter((r): r is SingleRun => !!r);
-  const activeBatchRuns = batchRuns.filter(active);
-  const doneBatchCount = batchRuns.filter(r => r.status === 'done').length;
+  const activeBatchRuns = batchRuns.filter(r => cancellable(r.status));
+  const progress = batchIds.length > 1 ? batchProgress(batchRuns, batchIds.length) : '';
   const pageCount = Math.max(1, Math.ceil(history.length / HISTORY_PAGE_SIZE));
   const page = Math.min(historyPage, pageCount - 1);
   const visibleHistory = history.slice(page * HISTORY_PAGE_SIZE, (page + 1) * HISTORY_PAGE_SIZE);
@@ -260,7 +270,7 @@ export default function ImageSingle({ workId, openView, openSettings, active: sc
     finally { setPending(false); }
   }
   async function cancel() {
-    if (!run || !active(run)) return;
+    if (!run || !cancellable(run.status)) return;
     try { await post(`/api/image/jobs/${run.id}/cancel`); await refresh(); }
     catch (err) { fail(err); }
   }
@@ -408,20 +418,20 @@ export default function ImageSingle({ workId, openView, openSettings, active: sc
       </div>
       <div className="single-result">
         <div className="single-result-head"><h3>{t('single.result')}</h3><span role="status" aria-live="polite">{t(`single.state.${pending && !run ? 'queued' : run?.status ?? 'idle'}`)}</span></div>
-        {batchIds.length > 1 && <section className="single-batch-strip" aria-label={t('single.batch_progress', { done: doneBatchCount, total: batchIds.length })}>
+        {progress && <section className="single-batch-strip" aria-label={progress}>
           <div className="single-batch-head">
-            <span className="small" role="status">{t('single.batch_progress', { done: doneBatchCount, total: batchIds.length })}</span>
+            <span className="small" role="status">{progress}</span>
             {activeBatchRuns.length > 0 && <button type="button" className="small" onClick={() => void cancelBatch()}>{t('single.cancel_all', { n: activeBatchRuns.length })}</button>}
           </div>
           <div className="single-batch-pills">
             {batchIds.map((bid, index) => {
               const entry = history.find(r => r.id === bid);
               const selected = run?.id === bid;
-              return <button key={bid} type="button" className={`single-batch-pill${selected ? ' is-selected' : ''}`} aria-pressed={selected}
+              return <button key={bid} type="button" disabled={!entry} className={`single-batch-pill${selected ? ' is-selected' : ''}`} aria-pressed={selected}
                 onClick={() => { setRunId(bid); setError(''); setPreviewOpen(false); }}>
                 {entry?.image_url && <img src={entry.image_url} alt="" />}
                 <span>#{index + 1}</span>
-                {entry && <span className="faint small">{t(`single.state.${entry.status}`)}</span>}
+                <span className="faint small">{t(`single.state.${entry?.status ?? 'unknown'}`)}</span>
               </button>;
             })}
           </div>
@@ -468,7 +478,7 @@ export default function ImageSingle({ workId, openView, openSettings, active: sc
       </div>
       <button type="button" className="primary" disabled={!countValid || busy || !ready || !positive || (mossActive && (mossInvalid || mossErrors(mossDoc).length > 0))} onClick={() => enqueue()}>{count === 1 ? t('single.run') : t('single.run_count', { n: count })}</button>
       {busy && activeBatchRuns.length > 1 ? <button type="button" onClick={() => void cancelBatch()}>{t('single.cancel_all', { n: activeBatchRuns.length })}</button>
-        : busy && run && active(run) && <button type="button" onClick={cancel}>{t('common.cancel')}</button>}
+        : busy && run && cancellable(run.status) && <button type="button" onClick={cancel}>{t('common.cancel')}</button>}
     </footer>
     {previewOpen && run?.image_url && <GalleryDetailFrame imageUrl={run.image_url} label={`${t('single.result')} · ${filenameOf(run)}`} close={() => setPreviewOpen(false)}>
       <div className="row"><strong className="grow single-modal-name" title={filenameOf(run)}>{filenameOf(run)}</strong>
