@@ -4,7 +4,7 @@ import { ApiError, get, post } from '../../api';
 import { t, tm, msgText, type ServerMsg } from '../../i18n';
 import { SERVICE_NAMES } from './serviceSettings';
 import { useToast } from '../Toasts';
-import { finished } from '../../lib/lifecycle';
+import { finished, unfinished } from '../../lib/lifecycle';
 import { useReferenceNames } from './useReferenceNames';
 
 type Job = {
@@ -105,19 +105,24 @@ export default function ImageQueue() {
     {loadError || <p role="status">{t('common.loading')}</p>}
   </div>;
   const jobs = [...data.jobs]
-    .filter((j) => show === 'all' || (show === 'active' ? ['running', 'cancelling', 'queued'].includes(j.status) : !['running', 'cancelling', 'queued'].includes(j.status)))
+    .filter(j => show === 'all' || (show === 'active' ? unfinished(j.status) : finished(j.status)))
     .sort((a, b) => (ORDER[a.status] ?? 5) - (ORDER[b.status] ?? 5) || (a.status === 'queued' ? a.created_at.localeCompare(b.created_at) : b.created_at.localeCompare(a.created_at)));
-  const counts = data.jobs.reduce<Record<string, number>>((all, j) => ({ ...all, [j.status]: (all[j.status] ?? 0) + 1 }), {});
+  const counts: Record<string, number> = {};
+  for (const job of data.jobs) counts[job.status] = (counts[job.status] ?? 0) + 1;
+  const status = data.paused ? 'queue.paused' : counts.running ? 'queue.running' :
+    counts.cancelling ? 'queue.status.cancelling' : counts.queued ? 'queue.status.queued' : 'queue.idle';
+  const summary = Object.keys(ORDER).filter(key => counts[key])
+    .map(key => t('queue.count', { state: t('queue.status.' + key), n: counts[key] })).join(' · ');
+  const canClear = data.jobs.some(job => finished(job.status));
 
   return (
     <div className="pad col image-queue">
       {loadError}
-      <div className="row">
-        <strong>{data.paused ? t('queue.paused') : t('queue.running')}</strong>
-        <span className="faint">
-          {t('queue.counts', { running: (counts.running ?? 0) + (counts.cancelling ?? 0), queued: counts.queued ?? 0, done: counts.done ?? 0, failed: (counts.failed ?? 0) + (counts.interrupted ?? 0) })}
-        </span>
-        <span className="grow" />
+      <div className="row wrap">
+        <div role="status" className="queue-summary">
+          <strong>{t(status)}</strong>
+          {summary && <span className="faint">{summary}</span>}
+        </div>
         {data.paused ? (
           <button className="primary" onClick={() => act('/api/image/queue/resume')}>
             {t('queue.resume')}
@@ -125,8 +130,8 @@ export default function ImageQueue() {
         ) : (
           <button onClick={() => act('/api/image/queue/pause')}>{t('queue.pause')}</button>
         )}
-        <button onClick={() => confirm(t('queue.cancel_queued_confirm')) && act('/api/image/queue/cancel-queued')}>{t('queue.cancel_queued')}</button>
-        <button onClick={() => act('/api/image/queue/clear-finished')}>{t('queue.clear_finished')}</button>
+        <button disabled={!counts.queued} onClick={() => confirm(t('queue.cancel_queued_confirm')) && act('/api/image/queue/cancel-queued')}>{t('queue.cancel_queued')}</button>
+        <button disabled={!canClear} onClick={() => act('/api/image/queue/clear-finished')}>{t('queue.clear_finished')}</button>
       </div>
       <div className="faint">
         GPU: {msgText(data.gpu.label)}
@@ -140,7 +145,7 @@ export default function ImageQueue() {
           </button>
         ))}
       </div>
-      {jobs.length === 0 && <div className="empty">{t('queue.empty')}</div>}
+      {jobs.length === 0 && <div className="empty">{t(data.jobs.length ? 'queue.empty_filter' : 'queue.empty')}</div>}
       <div className="queue-list">
         {jobs.map((job) => (
           <div key={job.id} className={`queue-row status-${job.status}`}>
