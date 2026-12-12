@@ -92,6 +92,7 @@ export default function ImageSingle({ workId, openView, openSettings, active: sc
   const saveInFlight = useRef(false);
   const [mossInvalid, setMossInvalid] = useState(false);
   const [pending, setPending] = useState(false);
+  const retrying = useRef(false);
   const [countInput, setCountInput] = useState('1');
   const [batchIds, setBatchIds] = useState<string[]>([]);
   const [runId, setRunId] = useState('');
@@ -126,11 +127,12 @@ export default function ImageSingle({ workId, openView, openSettings, active: sc
   const count = countValid ? parsedCount : 1;
   const batchRuns = batchIds.map(bid => history.find(r => r.id === bid)).filter((r): r is SingleRun => !!r);
   const activeBatchRuns = batchRuns.filter(r => cancellable(r.status));
+  const failures = batchRuns.filter(r => r.status === 'failed');
   const progress = batchIds.length > 1 ? batchProgress(batchRuns, batchIds.length) : '';
   const pageCount = Math.max(1, Math.ceil(history.length / HISTORY_PAGE_SIZE));
   const page = Math.min(historyPage, pageCount - 1);
   const visibleHistory = history.slice(page * HISTORY_PAGE_SIZE, (page + 1) * HISTORY_PAGE_SIZE);
-  const run = history.find(r => r.id === runId) ?? history[0];
+  const run = history.find(r => r.id === runId) ?? (batchIds.includes(runId) ? undefined : history[0]);
   const busy = pending || history.some(active);
   const serialized = JSON.stringify(draft);
   useEffect(() => {
@@ -281,18 +283,55 @@ export default function ImageSingle({ workId, openView, openSettings, active: sc
       await refresh();
     } catch (err) { fail(err); }
   }
-  async function retry() {
-    if (!run || busy) return;
+  function nextFailure() {
+    const index = failures.findIndex(item => item.id === runId);
+    setRunId(failures[(index + 1) % failures.length].id);
+    setError('');
+    setPreviewOpen(false);
+  }
+  async function retry(batch: boolean) {
+    if (retrying.current || pending || (!batch && busy)) return;
+    const targets = batch ? failures : run ? [run] : [];
+    if (!targets.length) return;
+    if (batch && !confirm(t('single.retry_failed_confirm', {
+      n: targets.length, items: targets.map(item => '#' + (batchIds.indexOf(item.id) + 1)).join(', '),
+    }))) return;
+    retrying.current = true;
     setPending(true); setError('');
+    const accepted = new Map<string, string>();
     try {
-      const response = await post<{ job_id: string }>(`/api/image/jobs/${run.id}/retry`);
-      setBatchIds(current => current.includes(run.id) ? current.map(item => item === run.id ? response.job_id : item) : []);
-      setRunId(response.job_id);
-      setHistoryPage(0);
-      setPreviewOpen(false);
-      await refresh();
-    } catch (err) { fail(err); }
-    finally { setPending(false); }
+      // A user can lower the per-request limit after submitting the original batch.
+      const online = targets.filter(item => item.service !== 'comfyui').length;
+      if (batch && online) {
+        const { max_images_per_run: limit } = await get<ImageServices>('/api/image/services');
+        if (limit && online > limit) {
+          setError(t('server.image.services.over_limit', { n: online, limit }));
+          return;
+        }
+      }
+      // Stop on the first refusal. Keep each confirmed replacement even if the next one fails.
+      for (const item of targets) {
+        const response = await post<{ job_id: string }>(`/api/image/jobs/${item.id}/retry`);
+        accepted.set(item.id, response.job_id);
+      }
+    } catch (err) {
+      if (batch) {
+        const reason = err instanceof ApiError ? tm(err.msg) : String(err);
+        setError(t('single.retry_partial', { accepted: accepted.size, total: targets.length, reason }));
+        setRunId(targets[accepted.size].id);
+      } else fail(err);
+    } finally {
+      if (accepted.size) {
+        const first = targets[0].id;
+        setBatchIds(current => current.includes(first) ? current.map(id => accepted.get(id) ?? id) : []);
+        if (accepted.size === targets.length) setRunId(accepted.get(first)!);
+        setHistoryPage(0);
+        setPreviewOpen(false);
+        await refresh();
+      }
+      retrying.current = false;
+      setPending(false);
+    }
   }
   function restore(selected: SingleRun) {
     if (busy || !selected.actual || !selected.service) return;
@@ -421,6 +460,10 @@ export default function ImageSingle({ workId, openView, openSettings, active: sc
         {progress && <section className="single-batch-strip" aria-label={progress}>
           <div className="single-batch-head">
             <span className="small" role="status">{progress}</span>
+            {failures.length > 0 && <>
+              <button type="button" className="small" onClick={nextFailure}>{t('single.next_failure', { n: failures.length })}</button>
+              <button type="button" className="small" disabled={pending} onClick={() => void retry(true)}>{t('single.retry_failed', { n: failures.length })}</button>
+            </>}
             {activeBatchRuns.length > 0 && <button type="button" className="small" onClick={() => void cancelBatch()}>{t('single.cancel_all', { n: activeBatchRuns.length })}</button>}
           </div>
           <div className="single-batch-pills">
@@ -439,7 +482,7 @@ export default function ImageSingle({ workId, openView, openSettings, active: sc
         {screenActive && run?.status === 'queued' && <QueuedImageNotice />}
         {error && !previewOpen && <div className="single-review" role="alert">{error}</div>}
         {run?.error && <div className="single-review" role="alert">{msgText(run.error)}</div>}
-        {run && ['failed', 'cancelled', 'interrupted'].includes(run.status) && <button type="button" disabled={busy} onClick={retry}>{t('single.retry')}</button>}
+        {run && ['failed', 'cancelled', 'interrupted'].includes(run.status) && <button type="button" disabled={busy} onClick={() => void retry(false)}>{t('single.retry')}</button>}
         {busy && <progress aria-label={t('single.progress')} />}
         {run?.image_url
           ? <button type="button" className="single-canvas" aria-label={t('single.open_preview')} onClick={() => setPreviewOpen(true)}><img src={run.image_url} alt="" /></button>

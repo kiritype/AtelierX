@@ -89,7 +89,7 @@ beforeEach(async () => {
   host = document.createElement('div'); document.body.append(host); root = createRoot(host);
   await act(async () => root.render(<QueryClientProvider client={qc}><ImageSingle workId="synthetic" openView={openView} /></QueryClientProvider>));
 });
-afterEach(async () => { await act(async () => root.unmount()); qc.clear(); host.remove(); });
+afterEach(async () => { vi.unstubAllGlobals(); await act(async () => root.unmount()); qc.clear(); host.remove(); });
 
 it('preserves general and layout input independently and submits editable MOSS data', async () => {
   await act(async () => qc.setQueryData(['image-catalog'], { ...catalog, nodes: { moss: true, moss_slg: true } }));
@@ -739,4 +739,65 @@ it('keeps unknown and cancelling jobs out of both the processed and cancellable 
   expect(head().textContent).toContain('성공 1 · 중단됨 1 · 대기 중 1 · 생성 중 1 · 취소 중 1 · 미확인 1');
   expect(head().textContent).toContain(t('single.cancel_all', { n: 2 }));
   expect(host.querySelectorAll('.single-batch-pill:disabled')).toHaveLength(1);
+});
+
+it('cycles through failures and retries only confirmed failures in the current batch once', async () => {
+  await submitBatch(['done', 'failed', 'running', 'queued', 'interrupted', 'failed', 'cancelled', 'cancelling']);
+  rows = rows.map(entry => ({ ...entry, error: entry.status === 'failed' ? 'Error ' + entry.id : undefined }));
+  rows.push({ ...rows[1], id: 'unrelated' });
+  await publish();
+  const view = t('single.next_failure', { n: 2 });
+  await click(view);
+  expect(host.textContent).toContain('Error batch-1');
+  await click(view);
+  expect(host.textContent).toContain('Error batch-5');
+  const confirmRetry = vi.fn().mockReturnValueOnce(false).mockReturnValue(true);
+  vi.stubGlobal('confirm', confirmRetry);
+  const retry = t('single.retry_failed', { n: 2 });
+  vi.mocked(post).mockClear();
+  await click(retry);
+  expect(confirmRetry).toHaveBeenCalledWith(t('single.retry_failed_confirm', { n: 2, items: '#2, #6' }));
+  expect(post).not.toHaveBeenCalled();
+  vi.mocked(post).mockImplementation(async url => {
+    const original = rows.find(row => url === `/api/image/jobs/${row.id}/retry`)!;
+    const id = 'new-' + original.id;
+    rows.unshift({ ...original, id, status: 'queued', error: undefined });
+    return { job_id: id };
+  });
+  await act(async () => { const b = button(retry); b.click(); b.click(); });
+  await vi.waitFor(() => expect(host.textContent).not.toContain(view));
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(post).toHaveBeenCalledWith('/api/image/jobs/batch-1/retry');
+  expect(post).toHaveBeenCalledWith('/api/image/jobs/batch-5/retry');
+  await vi.waitFor(() => expect(host.querySelector('.single-batch-head')?.textContent).toContain('대기 중 3'));
+});
+
+it('preserves accepted retries and leaves unaccepted results available when the queue fills', async () => {
+  await submitBatch(['failed', 'done', 'failed', 'failed']);
+  vi.stubGlobal('confirm', () => true);
+  vi.mocked(post).mockClear().mockImplementationOnce(async () => {
+    rows.unshift({ ...rows[0], id: 'retry-one', status: 'queued' });
+    return { job_id: 'retry-one' };
+  }).mockRejectedValueOnce(new ApiError(400, { key: 'server.queue.too_many', text: 'Queue full', values: { waiting: 5000, adding: 1, limit: 5000 } }));
+  await click(t('single.retry_failed', { n: 3 }));
+  await vi.waitFor(() => expect(button(t('single.retry_failed', { n: 2 })).disabled).toBe(false));
+  expect(post).toHaveBeenCalledTimes(2);
+  expect(host.querySelector('.single-review')?.textContent).toContain('3장 중 1장');
+  expect(host.querySelector('.single-review')?.textContent).toContain('5000');
+  const pills = host.querySelectorAll('.single-batch-pill');
+  expect(pills[0].textContent).toContain(t('single.state.queued'));
+  expect(pills[2].getAttribute('aria-pressed')).toBe('true');
+  expect(pills[3].textContent).toContain(t('single.state.failed'));
+});
+
+it('checks the current internet image limit against the failed results before retrying', async () => {
+  await submitBatch(['failed', 'failed']);
+  rows = rows.map(row => ({ ...row, service: 'novelai' }));
+  await publish();
+  vi.stubGlobal('confirm', () => true);
+  vi.mocked(post).mockClear();
+  vi.mocked(get).mockResolvedValueOnce({ ...services, max_images_per_run: 1 });
+  await click(t('single.retry_failed', { n: 2 }));
+  expect(post).not.toHaveBeenCalled();
+  expect(host.textContent).toContain(t('server.image.services.over_limit', { n: 2, limit: 1 }));
 });
