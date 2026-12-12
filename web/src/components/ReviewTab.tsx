@@ -397,6 +397,7 @@ function AuthoringReview({ workId, draft, onDone }: { workId: string; draft: any
               <input
                 type="checkbox"
                 checked={chosen.has(n)}
+                aria-label={file.path}
                 disabled={file.exists || !pending}
                 onClick={(e) => e.stopPropagation()}
                 onChange={(e) => {
@@ -406,7 +407,8 @@ function AuthoringReview({ workId, draft, onDone }: { workId: string; draft: any
                   setChosen(next);
                 }}
               />
-              <span className="grow">{file.path}</span>
+              <button type="button" className="grow file-name" aria-current={open === n || undefined}
+                onClick={(event) => { event.stopPropagation(); setOpen(n); }}>{file.path}</button>
               <span className="faint">
                 {t(`kind.${file.kind}`)} {file.id}
               </span>
