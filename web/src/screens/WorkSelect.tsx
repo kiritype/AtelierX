@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { ApiError, del, get, patch, post } from '../api';
 import { useToast } from '../components/Toasts';
 import { ChipsInput, ContextMenu, Dialog, formatBytes, type MenuItem } from '../components/ui';
@@ -24,6 +24,7 @@ export default function WorkSelect({ help, onOpen, onOpenTools, onBack, onLock }
   const works = useQuery<WorkList>({ queryKey: ['works'], queryFn: () => get('/api/works') });
   const ui = useQuery({ queryKey: ['ui-state'], queryFn: () => get('/api/ui-state') });
   const [search, setSearch] = useState('');
+  const searchInput = useRef<HTMLInputElement>(null);
   const [dialog, setDialog] = useState<
     null | 'new' | 'samples' | 'trash' | 'import' | { dup: WorkCard } | { rename: WorkCard } | { pack: string[] }
   >(null);
@@ -85,7 +86,7 @@ export default function WorkSelect({ help, onOpen, onOpenTools, onBack, onLock }
         </button>
       </div>
       <div className="row wrap work-actions">
-        <input placeholder={t('works.search')} aria-label={t('works.search')} value={search} onChange={(e) => setSearch(e.target.value)} />
+        <input ref={searchInput} placeholder={t('works.search')} aria-label={t('works.search')} value={search} onChange={(e) => setSearch(e.target.value)} />
         <button onClick={() => onOpenTools('single')} title={t('single.standalone_about')}>{t('works.image_only')}</button>
         <button onClick={() => setDialog('samples')}>{t('works.samples')}</button>
         <button onClick={() => setDialog('import')} title={t('package.import_about')}>
@@ -109,7 +110,16 @@ export default function WorkSelect({ help, onOpen, onOpenTools, onBack, onLock }
         <p className="error-text" role="alert">{t('works.load_failed')}</p>
         <button type="button" disabled={works.isFetching} onClick={() => void works.refetch()}>{t('common.retry')}</button>
       </div>}
-      {works.data && list.length === 0 && !search && (
+      {works.isSuccess && works.data.works.length > 0 && list.length === 0 && (
+        <div className="empty">
+          <p role="status">{t('works.no_results')}</p>
+          <button type="button" onClick={() => {
+            setSearch('');
+            searchInput.current?.focus();
+          }}>{t('works.show_all')}</button>
+        </div>
+      )}
+      {works.isSuccess && works.data.works.length === 0 && (
         <div className="empty">
           <p>{t('works.empty')}</p>
           <div className="row" style={{ justifyContent: 'center' }}>
