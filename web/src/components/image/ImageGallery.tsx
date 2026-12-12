@@ -234,10 +234,13 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
   // The page keeps its snapshot so paging is stable; new images show as a refresh hint.
   useEffect(() => {
     // The query without a snapshot can still show cached results while fetching a fresh page.
-    if (list.isSuccess && list.fetchStatus === 'idle' && !list.isPlaceholderData && !snapshot) {
-      setSnapshot(list.data.snapshot);
+    if (list.isSuccess && list.fetchStatus === 'idle' && !list.isPlaceholderData) {
+      if (!snapshot) setSnapshot(list.data.snapshot);
+      // A review or deletion can remove the page while leaving earlier matches intact.
+      const lastPage = Math.max(1, list.data.pages);
+      if (page > lastPage) setPage(lastPage);
     }
-  }, [list.data, list.fetchStatus, list.isPlaceholderData, list.isSuccess, snapshot]);
+  }, [list.data, list.fetchStatus, list.isPlaceholderData, list.isSuccess, snapshot, page]);
   const newer = list.data?.newer ?? 0;
   const exportScope = libraryWork ? { ...scope, work: libraryWork } : scope;
   const selectActive = (next: ActiveImage | null) => { activeRef.current = next; setActive(next); };
@@ -397,7 +400,8 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
   };
   const results = list.data?.page === page ? list.data.results : [];
   const chosen = useMemo(() => [...selected], [selected]);
-  const pageReady = list.isSuccess && list.data.page === page && (!list.isPlaceholderData || list.data.snapshot === snapshot);
+  const pageReady = list.isSuccess && list.data.page === page && page <= Math.max(1, list.data.pages)
+    && (!list.isPlaceholderData || list.data.snapshot === snapshot);
   const visiblePaths = useMemo(() => new Set(results.map(item => item.path)), [results]);
   // Off-page paths may still match. Use the same server filters and snapshot as the grid.
   const needsPaths = pageReady && list.data.pages > 1 && chosen.some(path => !visiblePaths.has(path));
@@ -671,7 +675,7 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
               </div>
             ))}
           </div>
-          {results.length === 0 && !list.isLoading && !list.isPlaceholderData && <div className="empty">{t('gallery.empty')}</div>}
+          {pageReady && list.data.total === 0 && !list.isFetching && <div className="empty">{t('gallery.empty')}</div>}
           {(list.data?.pages ?? 0) > 1 && (
             <div className="row" style={{ justifyContent: 'center', padding: 8 }}>
               <button disabled={page <= 1} onClick={() => setPage(page - 1)}>

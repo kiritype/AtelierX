@@ -302,6 +302,57 @@ it('blocks actions while checking an off-page selection and retries a failed loo
   expect(post).not.toHaveBeenCalled();
 });
 
+it.each([
+  { count: 61, command: 'gallery.pass', expectedPage: 1, visible: 60 },
+  { count: 121, command: 'gallery.delete', expectedPage: 2, visible: 60 },
+  { count: 62, command: 'gallery.pass', expectedPage: 2, visible: 1 },
+  { count: 1, command: 'gallery.delete', expectedPage: 1, visible: 0 },
+])('keeps the last valid page after $command with $count results', async ({ count, command, expectedPage, visible }) => {
+  const getFixture = vi.mocked(get).getMockImplementation()!;
+  const remaining = Array.from({ length: count }, (_, i) => image('w0/' + i + '.png', 'w0'));
+  const requests: number[] = [];
+  vi.mocked(get).mockImplementation(async url => {
+    if (!url.startsWith('/api/image/gallery?')) return getFixture(url);
+    const query = new URL(url, 'http://localhost').searchParams;
+    if (query.has('paths_only')) return { paths: remaining.map(item => item.path) };
+    const page = Number(query.get('page'));
+    requests.push(page);
+    return { results: remaining.slice((page - 1) * 60, page * 60), total: remaining.length,
+      page, pages: Math.ceil(remaining.length / 60), snapshot: 'test', newer: 0 };
+  });
+  vi.mocked(post).mockImplementation(async (_, body) => {
+    const selection = body as { paths?: string[]; items?: { path: string }[] };
+    const path = selection.paths?.[0] ?? selection.items![0].path;
+    remaining.splice(remaining.findIndex(item => item.path === path), 1);
+    return { updated: 1, deleted: 1 };
+  });
+  await act(async () => root.render(<QueryClientProvider client={qc}>{gallery('w0')}</QueryClientProvider>));
+  await settle();
+  await verdictFilter('unreviewed');
+  const lastPage = Math.ceil(count / 60);
+  for (let i = 1; i < lastPage; i++) {
+    await click([...host.querySelectorAll('button')].find(button => button.textContent === '›')!);
+    await settle();
+  }
+  await click(host.querySelector<HTMLInputElement>('.gallery-check')!);
+  requests.length = 0;
+  vi.stubGlobal('confirm', () => true);
+  try {
+    await click(action(command));
+    await settle();
+    await settle();
+    expect(pathsInGallery()).toHaveLength(visible);
+    expect(requests).toEqual(lastPage === expectedPage ? [lastPage] : [lastPage, expectedPage]);
+    expect(host.textContent!.includes(t('gallery.empty'))).toBe(visible === 0);
+    if (visible) expect(pathsInGallery()[0]).toBe(remaining[(expectedPage - 1) * 60].path);
+    await verdictFilter('');
+    await settle();
+    expect(pathsInGallery()).toHaveLength(Math.min(60, remaining.length));
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
 it.each([199, 200, 201])('never truncates %i matching paths when regenerating across pages', async count => {
   const getFixture = vi.mocked(get).getMockImplementation()!;
   const paths = Array.from({ length: count }, (_, index) => 'w0/' + index + '.png');
