@@ -388,6 +388,8 @@
   "works.samples_note": "Copy a sample work to see the structure and formats.",
   "works.scale": "Scale",
   "works.search": "Search works",
+  "works.no_results": "No works match your search.",
+  "works.show_all": "Show all works",
   "works.tags": "Tags",
   "works.tags_hint": "Type and press Enter",
   "works.tags_note": "Tags equal to a preset ID are highlighted and inherit that platform's settings.",

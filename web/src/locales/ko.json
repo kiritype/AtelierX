@@ -394,6 +394,8 @@
   "works.samples_note": "샘플 작품을 복사해 구조와 양식을 참고하세요.",
   "works.scale": "규모",
   "works.search": "작품 찾기",
+  "works.no_results": "검색어와 일치하는 작품이 없습니다.",
+  "works.show_all": "전체 보기",
   "works.tags": "태그",
   "works.tags_hint": "입력 후 Enter",
   "works.tags_note": "프리셋 ID와 같은 태그는 강조되며 그 플랫폼 설정을 상속합니다.",
