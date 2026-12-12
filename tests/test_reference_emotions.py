@@ -319,6 +319,8 @@ def test_anima_emotion_batch_recovers_saved_group_after_retry_and_restart(paths)
             with Image.open(io.BytesIO(client.get(run['image_url']).content)) as image:
                 assert json.loads(image.text['atelierx'])['reference_batch'] == run['reference_batch']
         runtime.remove_finished()
+        assert runtime.queue.jobs == [failure]
+        runtime.remove_finished(failure['id'])
         assert not runtime.queue.jobs
 
     with TestClient(build_app(paths, kdf=FAST_KDF), base_url=APP_URL) as client:
