@@ -75,6 +75,11 @@ it('skips unavailable actions, honours close guards and falls back when the open
     await render(false);
     host.querySelectorAll('button')[1].focus();
     await render(true);
+    host.setAttribute('inert', '');
+    const tab = new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true });
+    document.body.dispatchEvent(tab);
+    expect(tab.defaultPrevented).toBe(false);
+    host.removeAttribute('inert');
     const press = (key: string) => act(async () => {
       document.activeElement!.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true }));
     });

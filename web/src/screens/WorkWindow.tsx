@@ -13,7 +13,7 @@ import JobsPopover, { useActivity } from '../components/JobsPopover';
 import Panels, { type PanelKey } from '../components/Panels';
 import QuickOpen from '../components/QuickOpen';
 import { useToast } from '../components/Toasts';
-import { ContextMenu, Dialog, ErrorBoundary, formatBytes, Loading, type MenuItem } from '../components/ui';
+import { activeDialog, ContextMenu, Dialog, ErrorBoundary, formatBytes, Loading, type MenuItem } from '../components/ui';
 import { AppMark } from '../components/AppMark';
 import { Icon, type IconName } from '../components/icons';
 import type { HelpNavigation } from '../components/Help';
@@ -260,25 +260,26 @@ export default function WorkWindow({ workId, help, initialDeployCode, onOpenWork
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (!windowActive) return;
+      if (!windowActive || e.defaultPrevented) return;
       if (e.ctrlKey && e.key.toLowerCase() === 'p') {
         e.preventDefault();
-        setQuickOpen(true);
+        if (!activeDialog()) setQuickOpen(true);
       } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'l') {
         e.preventDefault();
         lock();
       } else if (e.ctrlKey && e.shiftKey && e.key.toLowerCase() === 'f') {
         e.preventDefault();
+        if (activeDialog()) return;
         setImageFocus(false);
         setPanel('search');
       } else if (e.key === 'F5' && !e.ctrlKey && !e.shiftKey && !e.altKey && !e.metaKey) {
         // F5 opens and closes the test screen instead of reloading the window (which would drop unsaved edits).
         // Ctrl+R and Ctrl+F5 still reload.
         e.preventDefault();
-        if (!e.repeat) setTesting((on) => !on);
+        if (!e.repeat && !activeDialog()) setTesting((on) => !on);
       } else if (e.ctrlKey && e.key.toLowerCase() === 'w' && active) {
         e.preventDefault();
-        close(active);
+        if (!activeDialog()) close(active);
       }
     };
     window.addEventListener('keydown', onKey);

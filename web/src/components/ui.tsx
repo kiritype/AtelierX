@@ -3,6 +3,11 @@ import { t } from '../i18n';
 
 const dialogs: HTMLElement[] = [];
 
+// An inactive tab or workspace can stay mounted while another surface owns the keyboard.
+export function activeDialog() {
+  return dialogs.filter(dialog => !dialog.closest('[hidden], [inert]') && dialog.checkVisibility({ checkVisibilityCSS: true })).at(-1);
+}
+
 function tabStops(container: HTMLElement) {
   return [...container.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href], summary, [tabindex], [contenteditable="true"]')]
     .filter(el => el.tabIndex >= 0 && !el.matches(':disabled, input[type="hidden"]') &&
@@ -37,7 +42,7 @@ export function Dialog({
       (tabStops(dialog).find(el => el.matches('input:not([type]), input[type="text"], input[type="password"], textarea')) ?? dialog).focus();
     }
     const onKey = (e: KeyboardEvent) => {
-      if (e.defaultPrevented || e.isComposing || dialogs.at(-1) !== dialog) return;
+      if (e.defaultPrevented || e.isComposing || (e.key !== 'Tab' && e.key !== 'Escape') || activeDialog() !== dialog) return;
       if (e.key === 'Escape') {
         e.preventDefault();
         e.stopImmediatePropagation();
@@ -54,12 +59,12 @@ export function Dialog({
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('keydown', onKey);
-      const top = dialogs.at(-1) === dialog;
+      const top = activeDialog() === dialog;
       dialogs.splice(dialogs.indexOf(dialog), 1);
       if (!top) return;
       opener?.focus({ preventScroll: true });
       if (dialog.contains(document.activeElement) || document.activeElement === document.body) {
-        const target = dialogs.at(-1) ?? screen;
+        const target = activeDialog() ?? screen;
         if (target) tabStops(target).find(el => !dialog.contains(el) && !el.matches('.danger'))?.focus();
       }
     };
