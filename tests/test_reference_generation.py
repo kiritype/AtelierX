@@ -3,10 +3,14 @@ import hashlib
 import io
 import json
 import zipfile
+from pathlib import Path
 
 import pytest
 from PIL import Image
 
+from atelierx.core.paths import AppPaths
+from atelierx.core.works import WorkStore
+from atelierx.image import reference, util
 from test_image import FakeComfy
 
 
@@ -44,14 +48,12 @@ def png():
     return out.getvalue()
 
 
+def _upload_body(raw, name='reference.png'):
+    return {'filename': name, 'data_url': 'data:image/png;base64,' + base64.b64encode(raw).decode()}
+
+
 def upload(client, url, raw):
-    response = client.post(
-        f'{url}/assets',
-        json={
-            'filename': 'reference.png',
-            'data_url': 'data:image/png;base64,' + base64.b64encode(raw).decode(),
-        },
-    )
+    response = client.post(f'{url}/assets', json=_upload_body(raw))
     assert response.status_code == 200, response.text
     return response.json()
 
@@ -64,6 +66,49 @@ def request(asset):
         'settings': {'family': 'anima', 'seed': 271, 'width': 768, 'height': 1344},
         'reference': {'id': asset['id'], 'guidance': 3.5},
     }
+
+
+@pytest.mark.parametrize('in_work', [True, False])
+@pytest.mark.parametrize('folder_length', [156, 165, 196], ids=['json-temp', 'both-temps', 'final-files'])
+def test_long_reference_paths(tmp_path, in_work, folder_length):
+    # At 156 chars only the JSON temp crosses MAX_PATH. At 196 even the final PNG does.
+    owner = Path('data/works/작품/.atelierx') if in_work else Path('data')
+    base = tmp_path / owner / 'image' / 'references'
+    padding = '긴 경로'.ljust(folder_length - len(str(base)) - 1, 'x')
+    paths = AppPaths.for_dev(tmp_path / padding)
+    work = WorkStore(paths).create('작품') if in_work else None
+    raw = png()
+    ident = hashlib.sha256(raw).hexdigest()
+    body = _upload_body(raw, '참조.png')
+    asset = reference.store(paths, work, None, body)
+    prefix = f'/api/works/{work.id}' if work else '/api'
+    assert asset['url'] == f'{prefix}/image/reference/assets/{ident}'
+    assert reference.store(paths, work, None, {**body, 'filename': 'other.png'}) == asset
+    folder = reference.asset_root(paths, work)
+    info, path = reference.data(folder, ident)
+    assert info['name'] == '참조.png' and path.read_bytes() == raw
+    assert {p.name for p in folder.iterdir()} == {f'{ident}.png', f'{ident}.json'}
+    assert reference.list_assets(paths)['assets'] == ([] if in_work else [asset])
+
+
+@pytest.mark.parametrize('suffix', ['.png', '.json'])
+def test_long_reference_failed_replace_cleans_temp_and_allows_retry(tmp_path, monkeypatch, suffix):
+    paths = AppPaths.for_dev(tmp_path / ('x' * 110))
+    body = _upload_body(png())
+    folder = reference.asset_root(paths)
+
+    def fail_replace(temp, target):
+        assert temp.is_file() and target.suffix == suffix
+        raise OSError('injected replacement failure')
+
+    with monkeypatch.context() as patch:
+        patch.setattr(reference if suffix == '.png' else util, 'replace_file', fail_replace)
+        with pytest.raises(OSError, match='injected replacement failure'):
+            reference.store(paths, None, None, body)
+    assert not list(folder.glob('*.tmp'))
+    assert reference.list_assets(paths)['assets'] == []
+    asset = reference.store(paths, None, None, body)
+    assert reference.list_assets(paths)['assets'] == [asset]
 
 
 def test_reference_request_save_export_and_regenerate(reference_setup):

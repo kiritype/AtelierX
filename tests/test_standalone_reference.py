@@ -2,9 +2,11 @@ import io
 import json
 import zipfile
 
+import pytest
 from starlette.testclient import TestClient
 
 from atelierx.api.app import build_app
+from atelierx.core.paths import AppPaths
 from conftest import FAST_KDF
 from test_anima_reference_adapters import AdapterComfy, body, make_png, queue
 from test_reference_generation import png, upload
@@ -12,7 +14,13 @@ from test_reference_generation import png, upload
 REFERENCE = '/api/image/reference'
 
 
-def test_image_only_references_survive_restart_and_are_reusable(paths, monkeypatch):
+@pytest.mark.parametrize('deep_root', [False, True], ids=['default', 'long-path'])
+def test_image_only_references_survive_restart_and_are_reusable(paths, monkeypatch, deep_root):
+    if deep_root:
+        # The reference file, startup backup and generated JSON temp all cross MAX_PATH.
+        padding = '자료'.ljust(173 - len(str(paths.root)), 'x')
+        paths = AppPaths.for_dev(paths.root / padding)
+        assert len(str(paths.data / 'image' / 'references' / ('0' * 64 + '.png'))) >= 260
     app_url = 'http://127.0.0.1:8765'
     first_bytes, second_bytes = png(), make_png((36, 48), '#336699')
     with TestClient(build_app(paths, kdf=FAST_KDF), base_url=app_url) as client:

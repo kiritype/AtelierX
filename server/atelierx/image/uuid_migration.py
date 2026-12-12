@@ -17,7 +17,7 @@ from pathlib import Path, PurePosixPath
 
 from ..core.works import WorkStore
 from . import library
-from .util import atomic_json
+from .util import atomic_json, long_path
 
 MAP_NAME = 'uuid-map.json'
 JOURNAL_NAME = 'journal.json'
@@ -168,7 +168,7 @@ def _default_uuid(paths, kind, ident):
 
 
 def _journal_dir(paths):
-    return paths.state / 'image' / 'uuid-migration'
+    return long_path(paths.state / 'image' / 'uuid-migration')
 
 
 def recover(paths):
@@ -555,23 +555,12 @@ def migrate_runtime_guarded(server):
         raise
 
 
-def _extended_windows_path(absolute: str) -> str:
-    """Use the extended namespace even when only a descendant will exceed MAX_PATH."""
-    if absolute.startswith(('\\\\?\\', '\\\\.\\')):
-        return absolute
-    if absolute.startswith('\\\\'):
-        return '\\\\?\\UNC\\' + absolute[2:]
-    return '\\\\?\\' + absolute
-
-
 class FileCheckpoint:
     """Exact pre-operation copy of known targets, including their absence."""
 
     def __init__(self, paths, targets):
         self.root = paths.root.resolve()
         self.folder = _journal_dir(paths) / 'operations' / uuid.uuid4().hex
-        if os.name == 'nt':
-            self.folder = Path(_extended_windows_path(os.path.abspath(self.folder)))
         self.entries = []
         self.folder.mkdir(parents=True)
         try:

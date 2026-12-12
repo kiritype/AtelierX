@@ -9,7 +9,7 @@ import pytest
 
 from atelierx.api import package_routes, works_routes
 from atelierx.core import packages
-from atelierx.image import uuid_migration
+from atelierx.image import util, uuid_migration
 
 
 def _upload(client, raw):
@@ -32,8 +32,8 @@ def _bad_conversion(_server):
         (r'\\.\C:\backup', r'\\.\C:\backup'),
     ],
 )
-def test_extended_windows_checkpoint_path(path, expected):
-    assert uuid_migration._extended_windows_path(path) == expected
+def test_extended_windows_path(path, expected):
+    assert util._extended_windows_path(path) == expected
 
 
 @pytest.mark.parametrize('rollback', [False, True])

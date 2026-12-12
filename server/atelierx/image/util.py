@@ -16,6 +16,21 @@ SHARING_RETRIES = 50
 SHARING_WAIT = 0.02
 
 
+def _extended_windows_path(absolute: str) -> str:
+    if absolute.startswith(('\\\\?\\', '\\\\.\\')):
+        return absolute
+    if absolute.startswith('\\\\'):
+        return '\\\\?\\UNC\\' + absolute[2:]
+    return '\\\\?\\' + absolute
+
+
+def long_path(path: Path) -> Path:
+    """Use the extended Windows namespace even when only a descendant will exceed MAX_PATH."""
+    if os.name == 'nt':
+        return Path(_extended_windows_path(os.path.abspath(path)))
+    return path
+
+
 def replace_file(source, target):
     """``os.replace`` that waits out a reader holding ``target`` open."""
     for attempt in range(SHARING_RETRIES):
