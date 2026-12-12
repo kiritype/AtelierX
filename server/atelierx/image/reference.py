@@ -18,7 +18,7 @@ from ..core.i18n import Msg
 from . import anima_reference, moss_reference
 from .comments import strip_text
 from .tools.inspect import MAX_IMAGE_BYTES, MAX_IMAGE_PIXELS
-from .util import atomic_json, code, read_json, replace_file
+from .util import atomic_json, code, long_path, read_json, replace_file
 
 INPUT_PREFIX = 'atelierx-reference-'
 FORMATS = {'PNG': '.png', 'JPEG': '.jpg', 'WEBP': '.webp'}
@@ -40,7 +40,8 @@ def _missing_image():
 
 
 def asset_root(paths, work=None):
-    owner = work.app if work else paths.data
+    # Keep the scope check and all descendants, including longer temporary files, in one namespace.
+    owner = long_path(work.app if work else paths.data)
     suffix = Path('image', 'references')
     root = owner / suffix
     resolved_owner = owner.resolve()
