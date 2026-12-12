@@ -16,6 +16,29 @@ def install(client, tmp_path):
     return wid, folder, sid
 
 
+def test_compare_parent_uses_recorded_text_and_distinguishes_absent_files(unlocked, tmp_path):
+    wid, folder, first = install(unlocked, tmp_path)
+    base = f'/api/works/{wid}/snapshots'
+
+    def read(sid, path, against='parent'):
+        params = {'path': path, 'against': against}
+        return unlocked.get(f'{base}/{sid}/file', params=params).raise_for_status().json()
+
+    assert read(first, '메인.md')['parent'] is None
+    (folder / 'one.md').write_bytes(b'parent')
+    (folder / 'removed.md').write_bytes(b'removed')
+    unlocked.post(base, json={}).raise_for_status()
+    (folder / 'one.md').write_bytes(b'selected')
+    (folder / 'removed.md').unlink()
+    (folder / 'added.md').write_bytes(b'added')
+    selected = unlocked.post(base, json={}).raise_for_status().json()['id']
+    (folder / 'one.md').write_bytes(b'current')
+    assert read(selected, 'one.md') == {'snapshot': 'selected', 'parent': 'parent'}
+    assert read(selected, 'one.md', 'current') == {'snapshot': 'selected', 'current': 'current'}
+    assert read(selected, 'removed.md') == {'snapshot': None, 'parent': 'removed'}
+    assert read(selected, 'added.md') == {'snapshot': 'added', 'parent': None}
+
+
 def test_compare_reads_only_files_in_the_work(unlocked, tmp_path):
     wid, folder, sid = install(unlocked, tmp_path)
     secret = tmp_path / 'outside.md'

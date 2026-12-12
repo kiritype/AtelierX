@@ -40,6 +40,14 @@ async def snap_file(request):
     if path.casefold() == f'{APP_DIR}/{work_covers.FILENAME}'.casefold():
         snaps.get(sid)
         return ok({'binary': True, 'snapshot': None, 'current': None})
+    if request.query_params.get('against') == 'parent':
+        parent = snaps.get(sid).get('parent')
+        return ok(
+            {
+                'snapshot': snaps.file_text(sid, path),
+                'parent': snaps.file_text(parent, path) if parent else None,
+            }
+        )
     return ok(
         {
             'snapshot': snaps.file_text(sid, path),
