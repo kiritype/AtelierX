@@ -1,5 +1,13 @@
-import { Component, useEffect, useRef, useState, type ReactNode } from 'react';
+import { Component, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react';
 import { t } from '../i18n';
+
+const dialogs: HTMLElement[] = [];
+
+function tabStops(container: HTMLElement) {
+  return [...container.querySelectorAll<HTMLElement>('button, input, select, textarea, a[href], summary, [tabindex], [contenteditable="true"]')]
+    .filter(el => el.tabIndex >= 0 && !el.matches(':disabled, input[type="hidden"]') &&
+      !el.closest('[hidden], [inert]') && el.checkVisibility({ checkVisibilityCSS: true }));
+}
 
 export function Dialog({
   title,
@@ -17,14 +25,52 @@ export function Dialog({
   closeLabel?: string;
   className?: string;
 }) {
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onClose]);
+  const ref = useRef<HTMLDivElement>(null);
+  // Capture before React moves focus to a nested autoFocus input.
+  const [opener] = useState(() => document.activeElement instanceof HTMLElement ? document.activeElement : null);
+  const close = useEffectEvent(onClose);
+  useLayoutEffect(() => {
+    const dialog = ref.current!;
+    const screen = dialog.parentElement?.parentElement;
+    dialogs.push(dialog);
+    if (!dialog.contains(document.activeElement)) {
+      (tabStops(dialog).find(el => el.matches('input:not([type]), input[type="text"], input[type="password"], textarea')) ?? dialog).focus();
+    }
+    const onKey = (e: KeyboardEvent) => {
+      if (e.defaultPrevented || e.isComposing || dialogs.at(-1) !== dialog) return;
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        close();
+      } else if (e.key === 'Tab') {
+        const stops = tabStops(dialog);
+        const index = stops.indexOf(document.activeElement as HTMLElement);
+        if (index < 0 || (e.shiftKey ? index === 0 : index === stops.length - 1)) {
+          e.preventDefault();
+          (stops.at(e.shiftKey ? -1 : 0) ?? dialog).focus();
+        }
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => {
+      document.removeEventListener('keydown', onKey);
+      const top = dialogs.at(-1) === dialog;
+      dialogs.splice(dialogs.indexOf(dialog), 1);
+      if (!top) return;
+      opener?.focus({ preventScroll: true });
+      if (dialog.contains(document.activeElement) || document.activeElement === document.body) {
+        const target = dialogs.at(-1) ?? screen;
+        if (target) tabStops(target).find(el => !dialog.contains(el) && !el.matches('.danger'))?.focus();
+      }
+    };
+  }, [opener]);
   return (
-    <div className="overlay" onMouseDown={(e) => e.target === e.currentTarget && onClose()}>
-      <div className={className ? `dialog ${className}` : 'dialog'}>
+    <div className="overlay" onMouseDown={(e) => {
+      if (e.target !== e.currentTarget) return;
+      e.preventDefault();
+      onClose();
+    }}>
+      <div ref={ref} className={className ? `dialog ${className}` : 'dialog'} role="dialog" aria-modal="true" aria-label={title} tabIndex={-1}>
         <h3>{title}</h3>
         {children}
         <div className="actions">
