@@ -1792,6 +1792,7 @@
   "agent.waiting": "Waiting for the answer…",
   "agent.budget": "{files} files · about {tokens} / {budget} tokens",
   "agent.omitted": "{n} files without their text",
+  "agent.history_dropped": "Earlier messages omitted · {n}",
   "agent.input_hint": "Question or request (Enter to send, Shift+Enter for a new line)",
   "agent.attach_file": "Attach current file",
   "agent.attach_file_hint": "Attach the whole open file to this message.",
