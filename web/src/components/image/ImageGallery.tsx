@@ -56,7 +56,6 @@ type Page = {
   pages: number;
   snapshot: string;
   newer: number;
-  paths?: string[];
   anchor_index?: number;
   anchor_in_results?: boolean;
   target_index?: number | null;
@@ -179,8 +178,11 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
     queryKey: ['gallery', params],
     queryFn: () => get(`/api/image/gallery?${params}`),
     placeholderData: (previous, previousQuery) => {
-      const previousParams = String(previousQuery?.queryKey[1] ?? '');
-      return (new URLSearchParams(previousParams).get('library_work') ?? '') === libraryWork ? previous : undefined;
+      const before = new URLSearchParams(String(previousQuery?.queryKey[1] ?? ''));
+      const after = new URLSearchParams(params);
+      before.delete('snapshot');
+      after.delete('snapshot');
+      return before.toString() === after.toString() ? previous : undefined;
     },
     refetchInterval: 5000,
   });
@@ -377,8 +379,9 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
     }
   };
   // Deleting moves images (with their records) to the output trash, where they can be restored.
-  const remove = async (paths: string[]) => {
-    if (!paths.length || !confirm(t('gallery.delete_confirm', { n: paths.length }))) return false;
+  const remove = async (paths: string[], outside = 0) => {
+    const warning = outside ? t('gallery.selected_outside', { n: outside }) + '\n' : '';
+    if (!paths.length || !confirm(warning + t('gallery.delete_confirm', { n: paths.length }))) return false;
     try {
       const result = await post('/api/image/gallery/delete', { paths });
       toast({ text: t('gallery.deleted', { n: result.deleted }), action: { label: t('gallery.trash'), run: () => setTrashOpen(true) } });
@@ -392,13 +395,35 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
       return false;
     }
   };
-  const selectAllFiltered = async () => {
-    const all = await get<Page>(`/api/image/gallery?${params}&paths_only=1`);
-    setSelected(new Set(all.paths ?? []));
-  };
-
   const results = list.data?.page === page ? list.data.results : [];
-  const chosen = [...selected];
+  const chosen = useMemo(() => [...selected], [selected]);
+  const pageReady = list.isSuccess && list.data.page === page && (!list.isPlaceholderData || list.data.snapshot === snapshot);
+  const visiblePaths = useMemo(() => new Set(results.map(item => item.path)), [results]);
+  // Off-page paths may still match. Use the same server filters and snapshot as the grid.
+  const needsPaths = pageReady && list.data.pages > 1 && chosen.some(path => !visiblePaths.has(path));
+  const pathParams = new URLSearchParams(params);
+  pathParams.delete('page');
+  if (pageReady) pathParams.set('snapshot', list.data.snapshot);
+  pathParams.set('paths_only', '1');
+  const pathQuery = {
+    queryKey: ['gallery', pathParams.toString()],
+    queryFn: async () => (await get<{ paths: string[] }>(`/api/image/gallery?${pathParams}`)).paths,
+  };
+  const matching = useQuery({ ...pathQuery, enabled: needsPaths, staleTime: 5000, refetchInterval: 5000 });
+  const matchedPaths = useMemo(() => new Set(matching.data), [matching.data]);
+  const selectionReady = pageReady && (!needsPaths || matching.isSuccess);
+  const inside = needsPaths ? matchedPaths : visiblePaths;
+  const outside = selectionReady ? chosen.reduce((n, path) => n + Number(!inside.has(path)), 0) : 0;
+  const confirmSelection = (action: string) => selectionReady && (!outside || confirm(
+    t('gallery.selected_outside', { n: outside }) + '\n' + t('gallery.confirm_selection', { n: chosen.length, action: t(action) }),
+  ));
+  const selectAllFiltered = async () => {
+    try {
+      setSelected(new Set(await qc.fetchQuery({ ...pathQuery, staleTime: 0 })));
+    } catch (error) {
+      fail(error);
+    }
+  };
   const isWorkImage = (path: string) => path.startsWith(workId + '/') || path.startsWith('_single/' + workId + '/');
   const referencePath = chosen.length === 1 && isWorkImage(chosen[0]) ? chosen[0] : undefined;
   const toggle = (path: string, on: boolean) => {
@@ -553,29 +578,39 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
 
         <div className="gallery-toolbar row">
           <span className="faint">{t('gallery.count', { n: list.data?.total ?? 0 })}</span>
-          <button className="ghost" onClick={() => setSelected(new Set([...selected, ...results.map((r) => r.path)]))}>
+          <button className="ghost" disabled={!pageReady || !results.length} onClick={() => setSelected(new Set([...selected, ...visiblePaths]))}>
             {t('gallery.select_page')}
           </button>
-          <button className="ghost" onClick={selectAllFiltered}>
+          <button className="ghost" disabled={!pageReady || !list.data.total} onClick={selectAllFiltered}>
             {t('gallery.select_all')}
           </button>
           {selected.size > 0 && (
             <>
               <strong>{t('gallery.selected', { n: selected.size })}</strong>
-              <button onClick={() => review(chosen, 'pass')}>{t('gallery.pass')}</button>
-              <button onClick={() => review(chosen, 'fail')}>{t('gallery.fail')}</button>
-              <button onClick={() => review(chosen, 'unreviewed')}>{t('gallery.unreview')}</button>
-              <button disabled={chosen.length > REGENERATE_LIMIT} onClick={() => regenerate(chosen)}>{t('gallery.regenerate')}</button>
+              {!selectionReady && (list.isError || (needsPaths && matching.isError) ? <>
+                <span className="warn-text" role="alert">{t('gallery.selection_failed')}</span>
+                <button onClick={() => list.isError ? list.refetch() : matching.refetch()}>{t('common.retry')}</button>
+              </> : <span role="status">{t('common.loading')}</span>)}
+              {outside > 0 && <>
+                <span className="warn-text" role="status">{t('gallery.selected_outside', { n: outside })}</span>
+                <button onClick={() => setSelected(new Set(chosen.filter(path => inside.has(path))))}>{t('gallery.keep_matching')}</button>
+              </>}
+              <button disabled={!selectionReady} onClick={() => confirmSelection('gallery.pass') && review(chosen, 'pass')}>{t('gallery.pass')}</button>
+              <button disabled={!selectionReady} onClick={() => confirmSelection('gallery.fail') && review(chosen, 'fail')}>{t('gallery.fail')}</button>
+              <button disabled={!selectionReady} onClick={() => confirmSelection('gallery.unreview') && review(chosen, 'unreviewed')}>{t('gallery.unreview')}</button>
+              <button disabled={!selectionReady || chosen.length > REGENERATE_LIMIT} onClick={() => confirmSelection('gallery.regenerate') && regenerate(chosen)}>{t('gallery.regenerate')}</button>
               {chosen.length > REGENERATE_LIMIT && (
                 <span className="warn-text small" role="status">
                   {t('gallery.regenerate_limit', { n: chosen.length, limit: REGENERATE_LIMIT })}
                 </span>
               )}
               {openReference && referencePath && (
-                <button type="button" onClick={() => openReference(referencePath)}>{t('reference.use_selected')}</button>
+                <button type="button" disabled={!selectionReady} onClick={() => confirmSelection('reference.use_selected') && openReference(referencePath)}>{t('reference.use_selected')}</button>
               )}
               <button
+                disabled={!selectionReady}
                 onClick={async () => {
+                  if (!confirmSelection('gallery.send_to_tools')) return;
                   try {
                     const result = await submitToolBatch('gallery', { paths: chosen });
                     toast({ text: t('bulk.accepted', { n: result.accepted, id: result.id.slice(0, 8) }), action: { label: t('image_menu.tools'), run: openTools } });
@@ -587,7 +622,7 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
               >
                 {t('gallery.send_to_tools')}
               </button>
-              <button className="danger" onClick={() => remove(chosen)}>
+              <button className="danger" disabled={!selectionReady} onClick={() => remove(chosen, outside)}>
                 {t('gallery.delete')}
               </button>
               <button className="ghost" onClick={() => setSelected(new Set())}>
@@ -618,7 +653,7 @@ function GalleryContents({ workId, editDeployCode, openLab, openTools, openRefer
                       : item.filename}
                   </span>
                 </button>
-                <input aria-label={item.path} type="checkbox" className="gallery-check" checked={selected.has(item.path)} onChange={(e) => toggle(item.path, e.target.checked)} />
+                <input aria-label={item.path} type="checkbox" className="gallery-check" disabled={!pageReady} checked={selected.has(item.path)} onChange={(e) => toggle(item.path, e.target.checked)} />
                 <div className="gallery-badges">
                   {item.service && item.service !== 'comfyui' && <span className="badge service">{SERVICE_NAMES[item.service] ?? item.service}</span>}
                   {item.adopted && (
