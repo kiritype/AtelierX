@@ -1887,6 +1887,8 @@
   "agent.attach_file": "현재 파일 첨부",
   "agent.attach_file_hint": "열려 있는 파일 전체를 이번 메시지에 첨부합니다.",
   "agent.send": "보내기",
+  "agent.saved_drafts": "보관한 초안 {n}개",
+  "agent.load_draft": "입력창으로 불러오기",
   "agent.connection": "연결·모델",
   "agent.cut_off": "응답이 길이 한도에서 끊겼습니다. \"이어서 써 줘\"라고 보내 보세요.",
   "agent.new_file": "새 파일",

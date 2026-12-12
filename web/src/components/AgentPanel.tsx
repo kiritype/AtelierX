@@ -15,6 +15,10 @@ import { Dialog } from './ui';
 // the review tab as drafts; nothing here writes a file.
 
 export type Attachment = { path: string; from?: number; to?: number; text?: string };
+type Draft = { input: string; attachments: Attachment[] };
+type Composer = Draft & { saved: Draft[] };
+const emptyComposer: Composer = { input: '', attachments: [], saved: [] };
+const hasDraft = (draft: Draft) => !!draft.input || draft.attachments.length > 0;
 type Mode = { id: string; name: string; description: string; scope: 'file' | 'work'; order: number; source: string | null };
 type Scope = { kind: 'file' | 'paths' | 'work'; paths: string[] };
 type Proposal = {
@@ -91,8 +95,12 @@ export default function AgentPanel({
     queryFn: () => get(`/api/works/${workId}/agent/sessions/${sid}`),
     enabled: !!sid && !!known,
   });
-  const [input, setInput] = useState('');
-  const [attachments, setAttachments] = useState<Attachment[]>([]);
+  const [composers, setComposers] = useState(new Map<string | null, Composer>());
+  const { input, attachments, saved } = composers.get(sid) ?? emptyComposer;
+  const updateComposer = (edit: (current: Composer) => Composer) => {
+    setComposers(all => new Map(all).set(sid, edit(all.get(sid) ?? emptyComposer)));
+  };
+  const setAttachments = (next: Attachment[]) => updateComposer(current => ({ ...current, attachments: next }));
   const [llm, setLlm] = useState<LlmOverride | undefined>();
   const [live, setLive] = useState<Live | null>(null);
   const [preview, setPreview] = useState<Summary | null>(null);
@@ -106,6 +114,15 @@ export default function AgentPanel({
 
   const choose = (next: string | null) => {
     if (owner.busy()) return;
+    // Carry a Ctrl+L selection made before opening the first conversation.
+    if (!sid && next && hasDraft({ input, attachments })) {
+      setComposers(all => {
+        const updated = new Map(all);
+        const target = all.get(next) ?? emptyComposer;
+        updated.delete(null);
+        return updated.set(next, { ...target, attachments: [...target.attachments, ...attachments] });
+      });
+    }
     setSid(next);
     remember(workId, next);
     setLive(null);
@@ -115,7 +132,10 @@ export default function AgentPanel({
   // Ctrl+L in the editor sends a selection here.
   useEffect(() => {
     if (!attach) return;
-    setAttachments((all) => [...all.filter((a) => !(a.path === attach.path && a.from === attach.from && a.to === attach.to)), attach]);
+    updateComposer(current => ({
+      ...current,
+      attachments: [...current.attachments.filter((a) => !(a.path === attach.path && a.from === attach.from && a.to === attach.to)), attach],
+    }));
     onAttached();
   }, [attach]); // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -144,14 +164,13 @@ export default function AgentPanel({
 
   async function send() {
     const message = input.trim();
-    if (!message || !session.data || live) return;
+    if (!message || !session.data || owner.busy()) return;
     const url = `/api/works/${workId}/agent/sessions/${session.data.id}/send`;
     const controller = owner.begin();
     let state: Live = { text: '', thinking: 0, done: false };
     setLive(state);
-    setInput('');
     const sent = attachments;
-    setAttachments([]);
+    updateComposer(current => ({ ...emptyComposer, saved: current.saved }));
     // Show the question at once; the stored conversation replaces it when the answer ends.
     qc.setQueryData<Session>(['agent-session', workId, session.data.id], (old) =>
       old ? { ...old, turns: [...old.turns, { turn: old.turns.length + 1, role: 'user', text: message, attachments: sent }] } : old,
@@ -163,8 +182,10 @@ export default function AgentPanel({
       });
     } catch (err) {
       if (!controller.signal.aborted) {
-        setInput(message);
-        setAttachments(sent);
+        const failed = { input, attachments: sent };
+        updateComposer(current => hasDraft(current)
+          ? { ...current, saved: [failed, ...current.saved] }
+          : { ...current, ...failed });
         toast({ text: streamErrorText(err), tone: 'error' });
       }
     } finally {
@@ -189,6 +210,11 @@ export default function AgentPanel({
   async function remove() {
     if (!session.data || !confirm(t('agent.delete_confirm', { title: session.data.title || t('agent.untitled') }))) return;
     await del(`/api/works/${workId}/agent/sessions/${session.data.id}`);
+    setComposers(all => {
+      const updated = new Map(all);
+      updated.delete(sid);
+      return updated;
+    });
     await qc.invalidateQueries({ queryKey: ['agent-sessions', workId] });
     choose(null);
   }
@@ -280,6 +306,22 @@ export default function AgentPanel({
             )}
           </div>
           <div className="agent-input">
+            {saved.length > 0 && (
+              <details className="small" style={{ maxHeight: 160, overflow: 'auto', overflowWrap: 'anywhere' }}>
+                <summary className="warn-text">{t('agent.saved_drafts', { n: saved.length })}</summary>
+                {saved.map((draft, index) => (
+                  <div key={index} className="agent-turn user">
+                    <div style={{ whiteSpace: 'pre-wrap' }}>{draft.input}</div>
+                    {draft.attachments.map((a, i) => <div key={i} className="faint">{a.path}{a.from ? `:${a.from}-${a.to}` : ''}</div>)}
+                    <button type="button" onClick={() => updateComposer(current => {
+                      const others = current.saved.filter(item => item !== draft);
+                      if (hasDraft(current)) others.unshift({ input: current.input, attachments: current.attachments });
+                      return { ...draft, saved: others };
+                    })}>{t('agent.load_draft')}</button>
+                  </div>
+                ))}
+              </details>
+            )}
             {attachments.length > 0 && (
               <div className="row wrap">
                 {attachments.map((a, n) => (
@@ -314,7 +356,10 @@ export default function AgentPanel({
               rows={3}
               value={input}
               placeholder={t('agent.input_hint')}
-              onChange={(e) => setInput(e.target.value)}
+              onChange={(e) => {
+                const value = e.target.value;
+                updateComposer(current => ({ ...current, input: value }));
+              }}
               onKeyDown={(e) => {
                 if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
                   e.preventDefault();
