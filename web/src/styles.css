@@ -273,6 +273,12 @@ button.start-choice { min-height: 104px; display: flex; align-items: center; gap
 .side { border-right: 1px solid var(--border); background: var(--panel); overflow: auto; min-width: 0; }
 .side-head { display: flex; align-items: center; gap: 2px; min-height: 40px; padding: 4px 6px 4px 12px; font-weight: 700;
   font-size: 13px; color: var(--text-2); border-bottom: 1px solid var(--border); }
+.file-tree-head { container-type: inline-size; flex-wrap: wrap; padding-inline: 5px; justify-content: space-between; }
+.file-tree-head > .grow { padding-inline-start: 6px; }
+@container (max-width: 214px) {
+  .file-tree-head > .grow { flex-basis: 100%; }
+  .file-tree-head > .icon-button { flex: 1; min-width: 0; }
+}
 .editor-area { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
 .tabs { display: flex; overflow-x: auto; border-bottom: 1px solid var(--border); background: var(--panel-2);
   min-height: 38px; }
