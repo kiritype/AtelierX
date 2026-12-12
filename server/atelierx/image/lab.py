@@ -288,6 +288,12 @@ class LabMixin:
                 attempt = attempts.setdefault(ident, {})
                 attempt.update({k: v for k, v in entry.items() if v is not None})
             else:
+                # A retry shares its cell with the original job. A retained queue failure
+                # must not replace the identity or status of a saved result from another job.
+                if current.get('job_id') != entry.get('job_id'):
+                    if current.get('path') and not entry.get('path'):
+                        return
+                    current.pop('error', None)
                 current.update({k: v for k, v in entry.items() if v is not None})
 
         for item in self.gallery.snapshot_items():

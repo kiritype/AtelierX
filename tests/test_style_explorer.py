@@ -158,7 +158,8 @@ def test_results_survive_queue_clear_and_preset_excludes_scene_and_seed(explorer
         ).status_code
         == 400
     )
-    client.post('/api/image/queue/clear-finished')
+    assert client.post('/api/image/queue/clear-finished').json()['removed'] == 2
+    assert not runtime.jobs
     restored = StyleExplorer(runtime).get(session['id'])
     assert all(c['status'] == 'done' for c in restored['candidates'])
     assert restored['revision'] == session['revision']
@@ -203,7 +204,11 @@ def test_retry_is_manual_bounded_and_cannot_bypass_session(explorer):
     runtime.queue.update(new_job, status='failed')
     assert action(client, retried, 'retry', candidate_id=candidate['id']).status_code == 400
     assert len(runtime.jobs) == 2
-    client.post('/api/image/queue/clear-finished')
+    assert client.post('/api/image/queue/clear-finished').json()['removed'] == 0
+    assert runtime.jobs == [job, new_job]
+    for failed in (job, new_job):
+        assert client.post(f'/api/image/jobs/{failed["id"]}/remove').json()['removed'] == 1
+    assert not runtime.jobs
     assert StyleExplorer(runtime).get(session['id'])['candidates'][0]['status'] == 'failed'
 
 
@@ -527,7 +532,8 @@ def test_explorer_requires_auth_and_rejects_unsafe_ids(client):
     assert client.get('/api/image/explorer/capabilities').status_code in (401, 423)
 
 
-def test_pixai_known_task_survives_clear_and_retry_fetches_without_new_submit(explorer):
+@pytest.mark.parametrize('remove_record', [False, True])
+def test_pixai_known_task_survives_clear_and_retry_fetches_without_new_submit(explorer, remove_record):
     client, runtime = explorer
     session, _ = create(client, service='pixai', family='pixai', settings={'model': '1861558740588989558'})
     session = generate(client, session, 1)
@@ -536,7 +542,10 @@ def test_pixai_known_task_survives_clear_and_retry_fetches_without_new_submit(ex
     runtime.queue.update(
         job, status='failed', prompt_id='existing-paid-task', error='connection reset during polling'
     )
-    client.post('/api/image/queue/clear-finished')
+    assert client.post('/api/image/queue/clear-finished').json()['removed'] == 0
+    assert runtime.jobs == [job]
+    if remove_record:
+        assert client.post(f'/api/image/jobs/{job["id"]}/remove').json()['removed'] == 1
     session = StyleExplorer(runtime).get(session['id'])
     response = action(client, session, 'retry', candidate_id=candidate['id'])
     assert response.status_code == 200, response.text
@@ -553,7 +562,8 @@ def test_pixai_known_task_survives_clear_and_retry_fetches_without_new_submit(ex
     assert new_job['prompt_id'] == 'existing-paid-task'
 
 
-def test_pixai_confirmed_terminal_failure_does_not_resume_dead_task(explorer):
+@pytest.mark.parametrize('remove_record', [False, True])
+def test_pixai_confirmed_terminal_failure_does_not_resume_dead_task(explorer, remove_record):
     from atelierx.core.i18n import Msg
 
     client, runtime = explorer
@@ -567,7 +577,10 @@ def test_pixai_confirmed_terminal_failure_does_not_resume_dead_task(explorer):
         prompt_id='dead-task',
         error=Msg('server.pixai.task_failed', 'PixAI could not make the image.'),
     )
-    client.post('/api/image/queue/clear-finished')
+    assert client.post('/api/image/queue/clear-finished').json()['removed'] == 0
+    assert runtime.jobs == [job]
+    if remove_record:
+        assert client.post(f'/api/image/jobs/{job["id"]}/remove').json()['removed'] == 1
     response = action(client, session, 'retry', candidate_id=session['candidates'][0]['id'])
     assert response.status_code == 200, response.text
     new_job = runtime.queue.get(response.json()['candidates'][0]['job_id'])
