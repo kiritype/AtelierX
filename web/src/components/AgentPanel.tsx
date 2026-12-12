@@ -141,13 +141,18 @@ export default function AgentPanel({
 
   // What the next message would send, shortly after typing stops.
   useEffect(() => {
+    setPreview(null);
     if (!session.data) return;
+    let current = true;
     const timer = setTimeout(() => {
       post<Summary>(`/api/works/${workId}/agent/sessions/${session.data!.id}/preview`, { message: input, attachments, llm })
-        .then(setPreview)
-        .catch(() => setPreview(null));
+        .then(summary => { if (current) setPreview(summary); })
+        .catch(() => { if (current) setPreview(null); });
     }, 400);
-    return () => clearTimeout(timer);
+    return () => {
+      current = false;
+      clearTimeout(timer);
+    };
   }, [session.data, input, attachments, llm, workId]);
 
   useEffect(() => {
