@@ -9,6 +9,50 @@ import ImageQueue from './ImageQueue';
 
 vi.mock('../../api', async original => ({ ...await original<typeof import('../../api')>(), get: vi.fn(), post: vi.fn() }));
 
+it.each(['ko', 'en'])('keeps the queue status and actions independent of the list filter in %s', async language => {
+  (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+  setLanguage(language);
+  vi.mocked(post).mockReset();
+  const qc = new QueryClient({ defaultOptions: { queries: { staleTime: Infinity } } });
+  qc.setQueryData(['works'], { works: [] });
+  const host = document.createElement('div');
+  const root = createRoot(host);
+  const setQueue = (statuses: string[], paused = false) => qc.setQueryData(['image-queue'], {
+    paused, gpu: { label: '' }, jobs: statuses.map((status, i) => ({ status, id: String(i), created_at: '2026-12-10' })),
+  });
+  const update = async (statuses: string[], state: string, paused = false) => {
+    await act(async () => { setQueue(statuses, paused); await new Promise(resolve => setTimeout(resolve, 0)); });
+    expect(host.querySelector('.queue-summary strong')?.textContent).toBe(t(state));
+  };
+  const button = (key: string) => [...host.querySelectorAll('button')].find(b => b.textContent === t(key))!;
+  try {
+    setQueue([]);
+    await act(async () => root.render(<QueryClientProvider client={qc}><ImageQueue /></QueryClientProvider>));
+    expect(host.textContent).toContain(t('queue.idle'));
+    expect(button('queue.cancel_queued').disabled).toBe(true);
+    expect(button('queue.clear_finished').disabled).toBe(true);
+    button('queue.cancel_queued').click();
+    button('queue.clear_finished').click();
+    expect(post).not.toHaveBeenCalled();
+    await update(['done'], 'queue.idle');
+    expect(button('queue.clear_finished').disabled).toBe(false);
+    await act(async () => button('queue.show.done').click());
+    await update(['running', 'queued'], 'queue.running');
+    expect(button('queue.cancel_queued').disabled).toBe(false);
+    expect(button('queue.clear_finished').disabled).toBe(true);
+    expect(host.querySelector('.empty')?.textContent).toBe(t('queue.empty_filter'));
+    await update(['queued'], 'queue.status.queued');
+    await update(['cancelling'], 'queue.status.cancelling');
+    expect(button('queue.cancel_queued').disabled).toBe(true);
+    await update(['running', 'queued'], 'queue.paused', true);
+    expect(button('queue.resume')).toBeTruthy();
+  } finally {
+    await act(async () => root.unmount());
+    qc.clear();
+    setLanguage('ko');
+  }
+});
+
 it('shows resolved names and keeps job IDs for queue actions', async () => {
   (globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
   vi.mocked(get).mockImplementation(async url => {
