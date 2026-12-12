@@ -2,6 +2,38 @@
 import type { ServerMsg } from './i18n';
 import type { Method } from './lib/toolMethods';
 
+export type ImageQueueJob = {
+  id: string;
+  bulk_id?: string;
+  status: string;
+  kind?: string;
+  service?: string;
+  work_id?: string | null;
+  character_id?: string;
+  is_reference?: boolean;
+  lab_index?: number;
+  outfit_name?: string;
+  outfit_id?: string;
+  expression_name?: string;
+  expression_id?: string;
+  seed: number | null;
+  title?: ServerMsg | string;
+  post_op?: string;
+  tool_name?: string;
+  progress?: ServerMsg | string | null;
+  error?: ServerMsg | string | null;
+  image_url?: string;
+  created_at: string;
+  finished_at?: string;
+};
+export type ImageQueueResponse = {
+  paused: boolean;
+  jobs: ImageQueueJob[];
+  status_counts?: Record<string, number>;
+  gpu: { holder: string | null; label: ServerMsg | string; state_label: ServerMsg | string | null; waiting: { reason: ServerMsg | string } | null };
+};
+export type ClearQueueRequest = { expected: { done: number; cancelled: number } };
+
 export type MossResolved = { caption: string; negative: string; character_id: string; outfit_id: string; expression_id: string; name: string };
 export type MossItem = {
   id: string; label: 'character' | 'object' | 'text'; name: string; caption: string; text?: string;

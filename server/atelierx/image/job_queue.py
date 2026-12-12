@@ -7,14 +7,17 @@ services do that. The queue survives restarts in state/image/queue.json.
 
 import copy
 import uuid
+from collections import Counter
 from contextlib import contextmanager
 
+from ..core import revisions
 from ..core.i18n import Msg
-from ..core.lifecycle import ACTIVE, FINISHED, RETRYABLE, normalize
+from ..core.lifecycle import ACTIVE, CANCELLED, DONE, FINISHED, RETRYABLE, normalize
 from .util import atomic_json, now, read_json
 
 FINISHED_SHOWN = 1000
 MAX_QUEUED = 5000
+BULK_CLEARABLE = (DONE, CANCELLED)
 # What a retried job keeps from the one it replaces: the request, never the outcome.
 RETRY_KEYS = (
     'work_id',
@@ -134,6 +137,8 @@ class JobQueue:
             return {
                 'paused': self.paused,
                 'gpu': gpu_status,
+                # Bulk commands cover the entire queue, including older rows hidden by FINISHED_SHOWN.
+                'status_counts': dict(Counter(job['status'] for job in self.jobs)),
                 'jobs': [_public_job(j) for i, j in enumerate(self.jobs) if i not in hidden],
             }
 
@@ -254,7 +259,7 @@ class JobQueue:
             self.persist()
             return job
 
-    def remove_finished(self, job_id=None):
+    def remove_finished(self, job_id=None, expected=None):
         with self.lock:
             if job_id is not None and self.get(job_id)['status'] not in FINISHED:
                 raise ValueError(
@@ -263,14 +268,28 @@ class JobQueue:
                         'Only finished jobs can be cleared. Cancel running or queued ones first.',
                     )
                 )
-            removed = {
-                j['id']
-                for j in self.jobs
-                if j['status'] in FINISHED and (job_id is None or j['id'] == job_id)
-            }
-            self.jobs = [j for j in self.jobs if j['id'] not in removed]
-            self.persist()
-            return len(removed)
+            # Only an explicit row action may discard a failure or interruption.
+            if job_id is None:
+                if expected is not None:
+                    counts = Counter(job['status'] for job in self.jobs)
+                    revisions.check(
+                        expected,
+                        {status: counts[status] for status in BULK_CLEARABLE},
+                        Msg('server.queue.clear_changed', 'The job counts changed. Check them and try again.'),
+                    )
+                keep = [job for job in self.jobs if job['status'] not in BULK_CLEARABLE]
+            else:
+                keep = [job for job in self.jobs if job['id'] != job_id]
+            previous = self.jobs
+            if len(keep) == len(previous):
+                return 0
+            self.jobs = keep
+            try:
+                self.persist()
+            except Exception:
+                self.jobs = previous
+                raise
+            return len(previous) - len(keep)
 
     def set_paused(self, paused):
         with self.lock:

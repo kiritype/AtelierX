@@ -33,7 +33,8 @@ def test_a_queue_file_from_before_reads_completed_jobs_as_done(unlocked):
     )
     runtime.load_queue()
     assert [j['status'] for j in runtime.jobs] == ['done', 'interrupted', 'failed']
-    assert runtime.remove_finished()['removed'] == 3
+    assert runtime.remove_finished()['removed'] == 1
+    assert [j['status'] for j in runtime.jobs] == ['interrupted', 'failed']
 
 
 def test_a_training_record_from_before_reads_its_step_as_a_phase(unlocked):

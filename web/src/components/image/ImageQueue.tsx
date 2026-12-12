@@ -1,36 +1,13 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useState } from 'react';
 import { ApiError, get, post } from '../../api';
-import { t, tm, msgText, type ServerMsg } from '../../i18n';
+import { t, tm, msgText } from '../../i18n';
+import type { ClearQueueRequest, ImageQueueJob as Job, ImageQueueResponse } from '../../imageTypes';
 import { SERVICE_NAMES } from './serviceSettings';
 import { useToast } from '../Toasts';
 import { finished, unfinished } from '../../lib/lifecycle';
 import { useReferenceNames } from './useReferenceNames';
 
-type Job = {
-  id: string;
-  bulk_id?: string;
-  status: string;
-  kind?: string;
-  service?: string;
-  work_id?: string | null;
-  character_id?: string;
-  is_reference?: boolean;
-  lab_index?: number;
-  outfit_name?: string;
-  outfit_id?: string;
-  expression_name?: string;
-  expression_id?: string;
-  seed: number | null;
-  title?: ServerMsg | string;
-  post_op?: string;
-  tool_name?: string;
-  progress?: ServerMsg | string | null;
-  error?: ServerMsg | string | null;
-  image_url?: string;
-  created_at: string;
-  finished_at?: string;
-};
 function RetryAction({ job, retry }: { job: Job; retry: () => void }) {
   if (!['failed', 'cancelled', 'interrupted'].includes(job.status)) return null;
   if (job.kind === 'style_explorer' || job.bulk_id) {
@@ -41,8 +18,6 @@ function RetryAction({ job, retry }: { job: Job; retry: () => void }) {
   }
   return <button onClick={retry}>{t('queue.retry')}</button>;
 }
-
-type Queue = { paused: boolean; jobs: Job[]; gpu: { holder: string | null; label: ServerMsg | string; state_label: ServerMsg | string | null; waiting: { reason: ServerMsg | string } | null } };
 
 const ORDER: Record<string, number> = { running: 0, cancelling: 0, queued: 1, failed: 2, interrupted: 2, cancelled: 3, done: 4 };
 
@@ -84,17 +59,19 @@ function JobTitle({ job, names }: { job: Job; names: ReturnType<typeof useRefere
 export default function ImageQueue() {
   const qc = useQueryClient();
   const toast = useToast();
-  const queue = useQuery<Queue>({ queryKey: ['image-queue'], queryFn: () => get('/api/image/queue'), refetchInterval: 1500 });
+  const queue = useQuery<ImageQueueResponse>({ queryKey: ['image-queue'], queryFn: () => get('/api/image/queue'), refetchInterval: 1500 });
   const [show, setShow] = useState<'all' | 'active' | 'done'>('all');
   const [big, setBig] = useState<string | null>(null);
   const data = queue.data;
   const names = useReferenceNames(data?.jobs.map((job) => job.work_id ?? '') ?? []);
-  const act = async (url: string) => {
+  const act = async (url: string, body?: ClearQueueRequest) => {
     try {
-      await post(url);
-      qc.invalidateQueries({ queryKey: ['image-queue'] });
+      if (body) await post(url, body);
+      else await post(url);
     } catch (err) {
       toast({ text: err instanceof ApiError ? tm(err.msg) : String(err), tone: 'error' });
+    } finally {
+      qc.invalidateQueries({ queryKey: ['image-queue'] });
     }
   };
   const loadError = queue.isError && <div>
@@ -107,13 +84,19 @@ export default function ImageQueue() {
   const jobs = [...data.jobs]
     .filter(j => show === 'all' || (show === 'active' ? unfinished(j.status) : finished(j.status)))
     .sort((a, b) => (ORDER[a.status] ?? 5) - (ORDER[b.status] ?? 5) || (a.status === 'queued' ? a.created_at.localeCompare(b.created_at) : b.created_at.localeCompare(a.created_at)));
-  const counts: Record<string, number> = {};
-  for (const job of data.jobs) counts[job.status] = (counts[job.status] ?? 0) + 1;
+  const counts = data.status_counts ?? data.jobs.reduce<Record<string, number>>((totals, job) => {
+    totals[job.status] = (totals[job.status] ?? 0) + 1;
+    return totals;
+  }, {});
   const status = data.paused ? 'queue.paused' : counts.running ? 'queue.running' :
     counts.cancelling ? 'queue.status.cancelling' : counts.queued ? 'queue.status.queued' : 'queue.idle';
   const summary = Object.keys(ORDER).filter(key => counts[key])
     .map(key => t('queue.count', { state: t('queue.status.' + key), n: counts[key] })).join(' · ');
-  const canClear = data.jobs.some(job => finished(job.status));
+  const expected = { done: counts.done ?? 0, cancelled: counts.cancelled ?? 0 };
+  const hidden = Object.values(counts).reduce((sum, n) => sum + n, 0) - data.jobs.length;
+  function clearRecords() {
+    if (confirm(t('queue.clear_confirm', expected))) void act('/api/image/queue/clear-finished', { expected });
+  }
 
   return (
     <div className="pad col image-queue">
@@ -131,7 +114,7 @@ export default function ImageQueue() {
           <button onClick={() => act('/api/image/queue/pause')}>{t('queue.pause')}</button>
         )}
         <button disabled={!counts.queued} onClick={() => confirm(t('queue.cancel_queued_confirm')) && act('/api/image/queue/cancel-queued')}>{t('queue.cancel_queued')}</button>
-        <button disabled={!canClear} onClick={() => act('/api/image/queue/clear-finished')}>{t('queue.clear_finished')}</button>
+        <button disabled={!expected.done && !expected.cancelled} onClick={clearRecords}>{t('queue.clear_finished')}</button>
       </div>
       <div className="faint">
         GPU: {msgText(data.gpu.label)}
@@ -145,6 +128,7 @@ export default function ImageQueue() {
           </button>
         ))}
       </div>
+      {hidden > 0 && <div className="faint">{t('queue.hidden_history', { n: hidden })}</div>}
       {jobs.length === 0 && <div className="empty">{t(data.jobs.length ? 'queue.empty_filter' : 'queue.empty')}</div>}
       <div className="queue-list">
         {jobs.map((job) => (
@@ -171,7 +155,10 @@ export default function ImageQueue() {
               {['queued', 'running'].includes(job.status) && <button onClick={() => act(`/api/image/jobs/${job.id}/cancel`)}>{t('common.cancel')}</button>}
               <RetryAction job={job} retry={() => act(`/api/image/jobs/${job.id}/retry`)} />
               {finished(job.status) && (
-                <button className="ghost" onClick={() => act(`/api/image/jobs/${job.id}/remove`)}>
+                <button className="ghost" aria-label={t('queue.remove_record')} onClick={() => {
+                  if (['failed', 'interrupted'].includes(job.status) && !confirm(t('queue.remove_error_confirm'))) return;
+                  void act(`/api/image/jobs/${job.id}/remove`);
+                }}>
                   ×
                 </button>
               )}
