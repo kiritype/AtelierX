@@ -347,7 +347,8 @@ button.start-choice { min-height: 104px; display: flex; align-items: center; gap
 .form.meta-bar input:not([type='checkbox']), .form.meta-bar select { height: 28px; padding: 2px 8px; color: var(--text); }
 .form.meta-bar .chips-input { min-height: 28px; padding: 2px 6px; }
 .chips-input { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; min-width: 240px;
-  border: 1px solid var(--border-strong); border-radius: var(--radius); padding: 3px 6px; background: var(--panel); }
+  border: 1px solid var(--control-border); border-radius: var(--radius); padding: 3px 6px; background: var(--panel); }
+.chips-input:focus-within { outline: 2px solid var(--focus-ring); border-color: var(--focus-ring); }
 .chips-input input { border: 0; outline: 0; padding: 0 2px; min-width: 80px; flex: 1; background: transparent; }
 .cm-host { height: 100%; }
 .cm-host .cm-editor { height: 100%; }
