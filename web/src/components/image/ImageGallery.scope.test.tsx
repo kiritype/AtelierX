@@ -207,6 +207,101 @@ async function openOutfitGallery() {
   await select('oldest');
 }
 
+const action = (key: string) => [...host.querySelectorAll<HTMLButtonElement>('.gallery-toolbar button')]
+  .find(button => button.textContent === t(key))!;
+const verdictFilter = async (value: string) => {
+  const dropdown = [...host.querySelectorAll<HTMLSelectElement>('.gallery-toolbar select')]
+    .find(element => [...element.options].some(option => option.value === 'unreviewed'))!;
+  await act(async () => {
+    dropdown.value = value;
+    dropdown.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+  await settle();
+};
+
+it('distinguishes filtered-out selections from other pages, confirms the scope and trims only on request', async () => {
+  const getFixture = vi.mocked(get).getMockImplementation()!;
+  const paths = Array.from({ length: 62 }, (_, index) => 'w0/' + index + '.png');
+  vi.mocked(get).mockImplementation(async url => {
+    if (!url.startsWith('/api/image/gallery?')) return getFixture(url);
+    const query = new URL(url, 'http://localhost').searchParams;
+    const matching = query.has('human_status') ? paths.slice(1) : paths;
+    if (query.has('paths_only')) return { paths: matching };
+    const page = Number(query.get('page'));
+    return { results: matching.slice((page - 1) * 60, page * 60).map(path => image(path, 'w0')),
+      total: matching.length, page, pages: 2, snapshot: 'filtered', newer: 0 };
+  });
+  vi.mocked(post).mockResolvedValue({ count: 2, updated: 2, accepted: 2, id: 'example' });
+  await act(async () => root.render(<QueryClientProvider client={qc}>{gallery('w0')}</QueryClientProvider>));
+  await settle();
+  await click(host.querySelector<HTMLInputElement>('.gallery-check')!);
+  await click([...host.querySelectorAll('button')].find(button => button.textContent === '›')!);
+  await settle();
+  await click(action('gallery.select_page'));
+  await settle();
+  expect(host.textContent).toContain(t('gallery.selected', { n: 3 }));
+  expect(action('gallery.keep_matching')).toBeUndefined();
+  await verdictFilter('unreviewed');
+  await settle();
+  const outside = t('gallery.selected_outside', { n: 1 });
+  expect(host.textContent).toContain(outside);
+  const confirm = vi.fn().mockReturnValue(false);
+  vi.stubGlobal('confirm', confirm);
+  try {
+    for (const key of ['gallery.regenerate', 'gallery.delete', 'gallery.pass', 'gallery.send_to_tools']) {
+      await click(action(key));
+      expect(confirm).toHaveBeenLastCalledWith(expect.stringContaining(outside));
+    }
+    expect(confirm).toHaveBeenCalledTimes(4);
+    expect(post).not.toHaveBeenCalled();
+    confirm.mockReturnValue(true);
+    await click(action('gallery.regenerate'));
+    expect(post).toHaveBeenCalledWith('/api/image/gallery/regenerate', { items: [paths[0], ...paths.slice(60)] });
+    await click(action('gallery.keep_matching'));
+    expect(host.textContent).toContain(t('gallery.selected', { n: 2 }));
+    expect(host.textContent).not.toContain(outside);
+    await click(action('gallery.send_to_tools'));
+    expect(post).toHaveBeenCalledWith('/api/image/tools/batches', expect.objectContaining({ paths: paths.slice(60) }));
+    await click(action('gallery.pass'));
+    expect(post).toHaveBeenCalledWith('/api/image/gallery/review', { verdict: 'pass', items: paths.slice(60).map(path => ({ path })) });
+    expect(confirm).toHaveBeenCalledTimes(5);
+    await click(action('gallery.clear_selection'));
+    expect(action('gallery.regenerate')).toBeUndefined();
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('blocks actions while checking an off-page selection and retries a failed lookup', async () => {
+  const getFixture = vi.mocked(get).getMockImplementation()!;
+  let online = false;
+  vi.mocked(get).mockImplementation(async url => {
+    if (!url.startsWith('/api/image/gallery?')) return getFixture(url);
+    const query = new URL(url, 'http://localhost').searchParams;
+    if (query.has('paths_only')) {
+      if (!online) throw new Error('offline');
+      return { paths: ['w0/new.png'] };
+    }
+    const path = query.has('human_status') ? 'w0/new.png' : 'w0/old.png';
+    return { results: [image(path, 'w0')], total: 61, pages: 2, page: 1, snapshot: 'test', newer: 0 };
+  });
+  await act(async () => root.render(<QueryClientProvider client={qc}>{gallery('w0')}</QueryClientProvider>));
+  await settle();
+  await click(action('gallery.select_page'));
+  await verdictFilter('unreviewed');
+  await settle();
+  expect(host.textContent).toContain(t('gallery.selection_failed'));
+  expect(action('gallery.regenerate').disabled).toBe(true);
+  expect(action('gallery.delete').disabled).toBe(true);
+  online = true;
+  await click(action('common.retry'));
+  await settle();
+  expect(host.textContent).toContain(t('gallery.selected_outside', { n: 1 }));
+  await click(action('gallery.keep_matching'));
+  expect(action('gallery.regenerate')).toBeUndefined();
+  expect(post).not.toHaveBeenCalled();
+});
+
 it.each([199, 200, 201])('never truncates %i matching paths when regenerating across pages', async count => {
   const getFixture = vi.mocked(get).getMockImplementation()!;
   const paths = Array.from({ length: count }, (_, index) => 'w0/' + index + '.png');
