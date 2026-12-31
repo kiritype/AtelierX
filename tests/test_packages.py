@@ -123,6 +123,20 @@ def test_a_package_cannot_write_outside_where_it_goes(unlocked):
     assert _upload(c, b'not a zip').status_code == 400
 
 
+def test_settings_package_restores_design_style_and_theme(unlocked):
+    preferences = {'theme': 'light', 'design_style': 'blue-studio'}
+    assert unlocked.patch('/api/settings', json=preferences).status_code == 200
+    package = unlocked.post('/api/packages/settings/export', json={'areas': ['settings']})
+    changed = unlocked.patch('/api/settings', json={'theme': 'dark', 'design_style': 'echo-coral'})
+    assert changed.json()['design_style'] == 'echo-coral'
+    token = _upload(unlocked, package.content).json()['token']
+    restored = unlocked.post('/api/packages/settings/import', json={'token': token, 'areas': ['settings']})
+    assert restored.status_code == 200
+    status = unlocked.get('/api/auth/status').json()
+    assert status['theme'] == 'light'
+    assert status['design_style'] == 'blue-studio'
+
+
 def test_settings_travel_with_or_without_the_vault(unlocked, tmp_path):
     c = unlocked
     c.post(

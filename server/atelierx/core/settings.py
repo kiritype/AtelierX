@@ -5,11 +5,13 @@ import copy
 from .fsutil import read_json, write_json
 
 THEMES = ('system', 'light', 'dark')
+DESIGN_STYLES = ('echo-coral', 'blue-studio')
 
 DEFAULTS = {
-    'schema_version': 2,
+    'schema_version': 3,
     'language': 'ko',
     'theme': 'system',
+    'design_style': 'echo-coral',
     'autosave': {'enabled': True, 'delay_ms': 1000},
     'snapshot_interval_minutes': 10,
     'history_prune': {'keep_recent': 200, 'daily_days': 30},
@@ -38,10 +40,12 @@ class Settings:
 
     def _read(self):
         settings = read_json(self.path, {})
-        if settings.get('schema_version', 1) == 1:
-            settings['schema_version'] = 2
+        if settings.get('schema_version', 1) in (1, 2):
+            settings['schema_version'] = DEFAULTS['schema_version']
         if settings.get('theme') not in THEMES:
             settings['theme'] = DEFAULTS['theme']
+        if settings.get('design_style') not in DESIGN_STYLES:
+            settings['design_style'] = DEFAULTS['design_style']
         return settings
 
     def load(self):

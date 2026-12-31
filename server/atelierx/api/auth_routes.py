@@ -25,6 +25,7 @@ async def auth_status(request):
             'unlocked': s.sessions.valid(request.cookies.get(st(request).cookie_name)),
             'language': settings['language'],
             'theme': settings['theme'],
+            'design_style': settings['design_style'],
             'wait': round(s.sessions.wait_seconds()),
             'password_change_suggested': s.password_change_suggested,
         }

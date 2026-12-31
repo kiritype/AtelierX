@@ -2,8 +2,9 @@
 // @vitest-environment happy-dom
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
+import { DESIGN_STYLES } from './types';
 
-it.each(['light', 'dark'])('distinguishes the current row from checked gallery tiles in %s mode', theme => {
+it.each(DESIGN_STYLES.flatMap(style => ['light', 'dark'].map(theme => [theme, style])))('distinguishes the current row from checked gallery tiles in %s mode (%s)', (theme, style) => {
   const sheet = document.createElement('style');
   sheet.textContent = readFileSync('src/styles.css', 'utf8');
   const host = document.createElement('div');
@@ -15,6 +16,8 @@ it.each(['light', 'dark'])('distinguishes the current row from checked gallery t
     <div class="gallery-cell"><input type="checkbox" checked /><span class="gallery-caption">Image</span></div>`;
   const root = document.documentElement;
   const before = root.dataset.theme;
+  const beforeStyle = root.dataset.designStyle;
+  root.dataset.designStyle = style;
   root.dataset.theme = theme;
   document.head.append(sheet);
   document.body.append(host);
@@ -34,6 +37,8 @@ it.each(['light', 'dark'])('distinguishes the current row from checked gallery t
   } finally {
     if (before === undefined) delete root.dataset.theme;
     else root.dataset.theme = before;
+    if (beforeStyle === undefined) delete root.dataset.designStyle;
+    else root.dataset.designStyle = beforeStyle;
     host.remove();
     sheet.remove();
   }

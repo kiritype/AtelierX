@@ -15,6 +15,7 @@ const { renderToStaticMarkup } = requireWeb('react-dom/server');
 const icon = (name, size = 18) => renderToStaticMarkup(createElement(icons[name], { size, strokeWidth: 1.8 }));
 
 const { groups } = JSON.parse(await readFile(resolve(source, 'pages.json'), 'utf8'));
+const designScript = await readFile(resolve(source, '.vitepress/theme/design.js'), 'utf8');
 const cover = await readFile(resolve(source, '.vitepress/theme/cover.svg'), 'utf8');
 const version = (await readFile(resolve(root, 'server/atelierx/__init__.py'), 'utf8')).match(/__version__ = '([^']+)'/)[1];
 const esc = s => s.replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;');
@@ -129,6 +130,7 @@ for (let n = 0; n < pages.length; n++) {
 <meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>${home ? '사용 설명서' : esc(page.title)} · AtelierX</title>
 <link rel="icon" href="${prefix}icon.svg">
+<script>${designScript}</script>
 <script src="${prefix}offline.js"></script>
 <link rel="stylesheet" href="${prefix}style.css">
 <link rel="stylesheet" href="${prefix}manual.css">
