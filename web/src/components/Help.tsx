@@ -54,6 +54,12 @@ function downloadProgress(received = 0, total = 0) {
 }
 
 const open = (url: string) => window.open(url, '_blank', 'noopener,noreferrer');
+// Pass just the palette in the fragment so it stays local to the manual tab.
+function openManual(url: string) {
+  const studio = document.documentElement.dataset.designStyle === 'blue-studio';
+  open(studio ? url + '#blue-studio' : url);
+}
+
 export function useHelp() {
   const [dialog, setDialog] = useState<HelpDialog>(null);
   const [updateAvailable, setUpdateAvailable] = useState(false);
@@ -61,8 +67,8 @@ export function useHelp() {
   const openUpdate = useCallback(() => setDialog('update'), []);
   const about = useQuery<About>({ queryKey: ['about'], queryFn: () => get('/api/about'), staleTime: Infinity });
   const entries: MenuEntry[] = [
-    { label: t('help.manual'), run: () => open(about.data?.links.manual ?? 'https://atelierx.cftm.net/') },
-    ...(about.data?.offline_manual ? [{ label: t('help.manual_offline'), run: () => open('/manual/index.html') }] : []),
+    { label: t('help.manual'), run: () => openManual(about.data?.links.manual ?? 'https://atelierx.cftm.net/') },
+    ...(about.data?.offline_manual ? [{ label: t('help.manual_offline'), run: () => openManual('/manual/index.html') }] : []),
     { label: t('help.shortcuts'), run: () => setDialog('shortcuts') },
     ...(about.data?.desktop
       ? [{
@@ -122,7 +128,7 @@ export function AboutContent({ about, onNotices }: { about: About; onNotices?: (
       </dl>
       <div className="row wrap">
         <button onClick={() => open(about.links.repository)}>GitHub</button>
-        <button onClick={() => open(about.links.manual)}>{t('help.manual')}</button>
+        <button onClick={() => openManual(about.links.manual)}>{t('help.manual')}</button>
         {about.notices && onNotices && <button onClick={onNotices}>{t('help.notices')}</button>}
       </div>
     </div>

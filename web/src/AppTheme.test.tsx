@@ -5,13 +5,16 @@ import { createRoot, type Root } from 'react-dom/client';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import App from './App';
 import { AppThemeProvider } from './AppTheme';
-import { get } from './api';
+import { get, patch } from './api';
+import AppSettings from './components/AppSettings';
+import { useHelp } from './components/Help';
+import { ToastProvider, Toasts } from './components/Toasts';
 import JsxWorkbench from './components/JsxWorkbench';
 import { t } from './i18n';
 import type { WorkInfo } from './types';
 import { createSaver } from './lib/exampleSaver';
 
-vi.mock('./api', async (original) => ({ ...await original<typeof import('./api')>(), get: vi.fn() }));
+vi.mock('./api', async (original) => ({ ...await original<typeof import('./api')>(), get: vi.fn(), patch: vi.fn() }));
 vi.mock('./screens/Lock', () => ({ default: () => <div>Locked</div> }));
 vi.mock('./components/JsxPreview', () => ({
   default: ({ theme }: { theme: string }) => <div data-preview-theme={theme} />,
@@ -53,7 +56,75 @@ it('applies the saved theme when the lock screen first appears', async () => {
   await act(async () => root.render(<QueryClientProvider client={client}><App /></QueryClientProvider>));
   expect(host.textContent).toContain('Locked');
   expect(document.documentElement.dataset.theme).toBe('dark');
+  expect(document.documentElement.dataset.designStyle).toBe('echo-coral');
   expect(get).toHaveBeenCalledExactlyOnceWith('/api/auth/status');
+});
+
+it('shows the saved design on the lock screen and keeps it when the system brightness changes', async () => {
+  vi.mocked(get).mockResolvedValue({
+    initialized: true, unlocked: false, language: 'ko', theme: 'system', design_style: 'blue-studio', wait: 0,
+  });
+  await act(async () => root.render(<QueryClientProvider client={client}><App /></QueryClientProvider>));
+  const { dataset } = document.documentElement;
+  expect([dataset.designStyle, dataset.theme]).toEqual(['blue-studio', 'light']);
+  await setSystemDark(true);
+  expect([dataset.designStyle, dataset.theme]).toEqual(['blue-studio', 'dark']);
+});
+
+it('saves just the design choice and keeps the saved selection if a later change fails', async () => {
+  let saved: Record<string, unknown> = {
+    theme: 'dark', language: 'ko', autosave: { enabled: true }, snapshot_interval_minutes: 10,
+  };
+  client.setQueryData(['settings'], saved);
+  vi.mocked(get).mockImplementation(async url => url === '/api/settings' ? saved : []);
+  vi.mocked(patch).mockImplementationOnce(async () => {
+    saved = { ...saved, design_style: 'blue-studio' };
+    return saved;
+  });
+  await act(async () => root.render(
+    <QueryClientProvider client={client}><ToastProvider><AppSettings /><Toasts /></ToastProvider></QueryClientProvider>,
+  ));
+  const coral = host.querySelector<HTMLInputElement>('input[value="echo-coral"]')!;
+  const blue = host.querySelector<HTMLInputElement>('input[value="blue-studio"]')!;
+  expect(coral.checked).toBe(true);
+  await act(async () => {
+    blue.click();
+    await new Promise(resolve => setTimeout(resolve, 0));
+  });
+  expect(patch).toHaveBeenCalledExactlyOnceWith('/api/settings', { design_style: 'blue-studio' });
+  expect(blue.checked).toBe(true);
+  expect(host.querySelector<HTMLOptionElement>('option[value="dark"]')!.selected).toBe(true);
+
+  vi.mocked(patch).mockRejectedValueOnce(new Error('Cannot save preferences'));
+  await act(async () => coral.click());
+  expect(host.textContent).toContain('Cannot save preferences');
+  expect(blue.checked).toBe(true);
+});
+
+it('opens both manuals in the active design without changing the default URLs', async () => {
+  const about = { offline_manual: true, links: { manual: 'https://manual.example/' } };
+  client.setQueryData(['about'], about);
+  const open = vi.spyOn(window, 'open').mockReturnValue(null);
+  function ManualLinks() {
+    const { entries } = useHelp();
+    return entries.slice(0, 2).map(entry => entry && 'run' in entry
+      ? <button key={entry.label} onClick={entry.run}>{entry.label}</button> : null);
+  }
+  try {
+    for (const designStyle of ['echo-coral', 'blue-studio'] as const) {
+      await act(async () => root.render(
+        <QueryClientProvider client={client}>
+          <AppThemeProvider preference="light" designStyle={designStyle}><ManualLinks /></AppThemeProvider>
+        </QueryClientProvider>,
+      ));
+      open.mockClear();
+      host.querySelectorAll('button').forEach(button => button.click());
+      const suffix = designStyle === 'blue-studio' ? '#blue-studio' : '';
+      expect(open.mock.calls.map(([url]) => url)).toEqual([about.links.manual + suffix, '/manual/index.html' + suffix]);
+    }
+  } finally {
+    open.mockRestore();
+  }
 });
 
 it('follows the OS in system mode and lets the JSX preview override the app', async () => {

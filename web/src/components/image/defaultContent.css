@@ -1,7 +1,7 @@
 .content-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap: 12px; }
-.content-list { display: flex; flex-direction: column; gap: 14px; max-height: 52vh; overflow: auto; margin-top: 12px; }
-.content-item { display: flex; gap: 12px; padding: 12px; border: 1px solid var(--border); border-radius: 8px; align-items: flex-start; }
-.content-thumb { --thumbnail-size: 90px; border-radius: 6px; }
+.content-list { display: flex; flex-direction: column; gap: 12px; max-height: 52vh; overflow: auto; margin-top: 12px; }
+.content-item { display: flex; min-width: 0; gap: 14px; padding: 14px; border: 1px solid var(--border); border-radius: var(--radius-lg); background: var(--bg); align-items: flex-start; }
+.content-thumb { --thumbnail-size: 90px; border-radius: var(--radius); background: var(--canvas-bg); }
 .content-diff { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 10px; margin-top: 8px; }
-.content-diff pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; padding: 8px; }
+.content-diff pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 220px; overflow: auto; padding: 10px; background: var(--panel); border-radius: var(--radius); }
 @media (max-width: 540px) { .content-thumb { width: 60px; height: 60px; } .content-item { padding: 8px; gap: 8px; } }

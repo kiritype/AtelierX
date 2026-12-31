@@ -2,7 +2,7 @@ import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useState, type ReactNode } from 'react';
 import { ApiError, del, get, patch, post, put } from '../api';
 import { setLanguage, t, tm } from '../i18n';
-import type { GeneralSettings, ThemePreference } from '../types';
+import { DEFAULT_DESIGN_STYLE, DESIGN_STYLES, type GeneralSettings, type ThemePreference } from '../types';
 import DeploySettings from './DeploySettings';
 import ImageSettings from './ImageSettings';
 import InstallSettings from './InstallSettings';
@@ -69,9 +69,10 @@ function useFail() {
 
 function General() {
   const updateHelpId = useId();
+  const designGroup = useId();
   const qc = useQueryClient();
   const fail = useFail();
-  const [savingTheme, setSavingTheme] = useState(false);
+  const [savingAppearance, setSavingAppearance] = useState(false);
   const settings = useQuery({ queryKey: ['settings'], queryFn: () => get<GeneralSettings>('/api/settings') });
   const presets = useQuery({ queryKey: ['platforms'], queryFn: () => get('/api/platforms') });
   if (!settings.data) return null;
@@ -82,6 +83,15 @@ function General() {
       await qc.invalidateQueries({ queryKey: ['settings'] });
     } catch (err) {
       fail(err);
+    }
+  };
+  const updateAppearance = async (changes: Partial<Pick<GeneralSettings, 'theme' | 'design_style'>>) => {
+    if (savingAppearance) return;
+    setSavingAppearance(true);
+    try {
+      await update(changes);
+    } finally {
+      setSavingAppearance(false);
     }
   };
   return (
@@ -103,18 +113,31 @@ function General() {
         <span className="control-label">{t('settings.theme')}</span>
         <select
           value={s.theme}
-          disabled={savingTheme}
-          onChange={async (e) => {
-            setSavingTheme(true);
-            await update({ theme: e.target.value as ThemePreference });
-            setSavingTheme(false);
-          }}
+          disabled={savingAppearance}
+          onChange={(e) => updateAppearance({ theme: e.target.value as ThemePreference })}
         >
           {(['system', 'light', 'dark'] as const).map((theme) => (
             <option key={theme} value={theme}>{t(`settings.theme.${theme}`)}</option>
           ))}
         </select>
       </label>
+      <fieldset className="control-field design-styles" aria-busy={savingAppearance}>
+        <legend className="control-label">{t('settings.design_style')}</legend>
+        <div className="design-options">
+          {DESIGN_STYLES.map((style) => (
+            <label key={style} className="design-option" data-style={style}>
+              <input
+                type="radio" name={designGroup} value={style}
+                checked={(s.design_style ?? DEFAULT_DESIGN_STYLE) === style}
+                aria-disabled={savingAppearance}
+                onChange={() => updateAppearance({ design_style: style })}
+              />
+              <span className="design-swatch" aria-hidden="true" />
+              {t(`settings.design_style.${style}`)}
+            </label>
+          ))}
+        </div>
+      </fieldset>
       <label className="row">
         <input type="checkbox" checked={s.autosave.enabled} onChange={(e) => update({ autosave: { enabled: e.target.checked } })} />
         {t('settings.autosave')}

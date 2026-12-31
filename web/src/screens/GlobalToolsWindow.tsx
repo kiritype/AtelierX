@@ -56,7 +56,7 @@ export default function GlobalToolsWindow({ workId, onClose, onLock, backLabel, 
   };
 
   return (
-    <div className="window" aria-label={t('menu.tools')} style={{ gridTemplateRows: '44px minmax(0, 1fr)' }}>
+    <div className="window" aria-label={t('menu.tools')} style={{ gridTemplateRows: 'var(--topbar-height) minmax(0, 1fr)' }}>
       <div className="topbar">
         <span className="topbar-mark" title="AtelierX"><AppMark size={20} /></span>
         <strong style={{ padding: '4px 8px' }}>{t('menu.tools')}</strong>

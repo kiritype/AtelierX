@@ -65,8 +65,14 @@ def build(output: Path) -> int:
     subprocess.run([node, str(ROOT / 'tools/render_manual.mjs'), str(output)], cwd=ROOT, check=True)
     for filename in ('manual.css', 'offline.js'):
         shutil.copy2(SOURCE / filename, output / filename)
+    # Share the color tokens, article styles and illustrated home with VitePress.
+    for filename in ('style.css', 'icons.css', 'home.css', 'icon-blue.svg'):
+        shutil.copy2(SOURCE / '.vitepress/theme' / filename, output / filename)
     shutil.copytree(SOURCE / 'screenshots', output / 'screenshots', dirs_exist_ok=True)
     shutil.copy2(SOURCE / 'public' / 'icon.svg', output / 'icon.svg')
+    font = ROOT / 'web/node_modules/pretendard/dist'
+    shutil.copy2(font / 'web/variable/woff2/PretendardVariable.woff2', output)
+    shutil.copy2(font / 'LICENSE.txt', output / 'Pretendard-LICENSE.txt')
     errors = check_built_manual(output)
     if errors:
         raise RuntimeError('\n'.join(errors))

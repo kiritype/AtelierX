@@ -6,7 +6,7 @@ from starlette.routing import Route
 from ..core import guidelines, personas
 from ..core.fsutil import read_json, write_json
 from ..core.i18n import AppError, Msg
-from ..core.settings import THEMES
+from ..core.settings import DESIGN_STYLES, THEMES
 from .common import body, ok, st
 
 
@@ -16,8 +16,13 @@ async def settings_get(request):
 
 async def settings_patch(request):
     changes = await body(request)
-    if isinstance(changes, dict) and 'theme' in changes and changes['theme'] not in THEMES:
-        raise AppError(Msg('server.settings.invalid_theme', 'Choose System, Light, or Dark.'), 400)
+    if isinstance(changes, dict):
+        if 'theme' in changes and changes['theme'] not in THEMES:
+            raise AppError(Msg('server.settings.invalid_theme', 'Choose System, Light, or Dark.'), 400)
+        if 'design_style' in changes and changes['design_style'] not in DESIGN_STYLES:
+            raise AppError(
+                Msg('server.settings.invalid_design_style', 'Choose Echo Coral or Blue Studio.'), 400
+            )
     return ok(st(request).settings.update(changes))
 
 

@@ -2,6 +2,7 @@
 // @vitest-environment happy-dom
 import { readFileSync } from 'node:fs';
 import { expect, it } from 'vitest';
+import { DESIGN_STYLES } from './types';
 
 // WCAG relative luminance for the opaque sRGB colors used by the theme.
 function luminance(hex: string) {
@@ -20,7 +21,7 @@ function check(foreground: string, background: string, minimum = 4.5) {
   expect((Math.max(a, b) + 0.05) / (Math.min(a, b) + 0.05), foreground + ' on ' + background).toBeGreaterThanOrEqual(minimum);
 }
 
-it.each(['light', 'dark'])('keeps badges, suggestions and input boundaries readable in the %s theme', theme => {
+it.each(DESIGN_STYLES.flatMap(style => ['light', 'dark'].map(theme => [theme, style])))('keeps badges, suggestions and input boundaries readable in the %s theme (%s)', (theme, style) => {
   const sheet = document.createElement('style');
   sheet.textContent = readFileSync('src/styles.css', 'utf8');
   const host = document.createElement('div');
@@ -32,6 +33,8 @@ it.each(['light', 'dark'])('keeps badges, suggestions and input boundaries reada
     <div class="form meta-bar"><label class="grow"><div class="chips-input"><input></div></label></div>`;
   const root = document.documentElement;
   const before = root.dataset.theme;
+  const beforeStyle = root.dataset.designStyle;
+  root.dataset.designStyle = style;
   root.dataset.theme = theme;
   document.head.append(sheet);
   document.body.append(host);
@@ -56,6 +59,8 @@ it.each(['light', 'dark'])('keeps badges, suggestions and input boundaries reada
       for (const token of ['control-border', 'focus-ring']) check(color(token), color(surface), 3);
     }
     check(color('selection-text'), color('selection-bg'));
+    for (const surface of ['bg', 'panel', 'panel-2', 'selection-bg', 'hover']) check(color('accent'), color(surface));
+    for (const fill of ['action-bg', 'action-hover-bg']) check(color('action-text'), color(fill));
     for (const role of ['danger', 'warning', 'success']) {
       for (const surface of ['panel', 'panel-2', 'hover', role + '-bg']) check(color(role), color(surface));
       check(color('badge-on-fill'), color(role));
@@ -63,6 +68,8 @@ it.each(['light', 'dark'])('keeps badges, suggestions and input boundaries reada
   } finally {
     if (before === undefined) delete root.dataset.theme;
     else root.dataset.theme = before;
+    if (beforeStyle === undefined) delete root.dataset.designStyle;
+    else root.dataset.designStyle = beforeStyle;
     host.remove();
     sheet.remove();
   }

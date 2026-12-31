@@ -1,9 +1,30 @@
-.style-explorer {
+.style-explorer.col {
   max-width: 1120px;
   margin: 0 auto;
   gap: 16px;
 }
-.explorer-setup {
+.style-explorer > h3 {
+  margin: 0;
+  font-size: 21px;
+  letter-spacing: -.025em;
+}
+.style-explorer > nav.row {
+  width: fit-content;
+  max-width: 100%;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 4px;
+  background: var(--panel-2);
+  border-radius: var(--radius-lg);
+}
+.style-explorer summary {
+  font-size: 14px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.style-explorer > details[open] > summary { margin-bottom: 8px; }
+.style-explorer > details .ghost { text-align: start; overflow-wrap: anywhere; }
+.explorer-setup.col {
   gap: 14px;
 }
 .explorer-setup textarea {
@@ -15,13 +36,16 @@
   margin: 0;
 }
 .explorer-context,
-.explorer-generation {
-  background: var(--panel-2);
+.explorer-generation,
+.explorer-materials {
+  background: var(--bg);
   border: 1px solid var(--border);
-  border-radius: 8px;
-  padding: 12px;
+  border-radius: var(--radius-lg);
+  padding: 14px;
 }
 .explorer-context > .row,
+.explorer-confirm .row,
+.explorer-comparator .row,
 .explorer-run-fields {
   flex-wrap: wrap;
 }
@@ -46,15 +70,12 @@
   grid-template-columns: repeat(auto-fit, minmax(min(340px, 100%), 1fr));
   gap: 12px;
 }
-.explorer-materials {
-  border: 1px solid var(--accent);
-  border-radius: 10px;
-  background: var(--panel-2);
-  padding: 12px;
-  gap: 10px;
+.explorer-materials.col {
+  gap: 12px;
 }
 .explorer-materials h4 {
-  font-size: 1.15em;
+  font-size: 16px;
+  letter-spacing: -.015em;
 }
 .explorer-material-heading {
   gap: 3px;
@@ -63,7 +84,7 @@
   min-width: 0;
   padding: 12px;
   border: 1px solid var(--border);
-  border-radius: 6px;
+  border-radius: var(--radius);
   background: var(--panel);
 }
 .explorer-material-panel h5 {
@@ -104,9 +125,10 @@
 .explorer-material-list li {
   justify-content: space-between;
   min-width: 0;
-  padding-inline: 4px;
+  padding: 4px;
   border-bottom: 1px solid var(--border);
 }
+.explorer-material-list li:last-child { border-bottom: 0; }
 .explorer-material-list li span {
   overflow-wrap: anywhere;
 }
@@ -148,21 +170,25 @@
   width: 100%;
   height: min(52vh, 560px);
   object-fit: contain;
-  background: var(--panel-2);
+  background: var(--canvas-bg);
   border: 1px solid var(--border);
+  border-radius: var(--radius);
 }
 .explorer-choice {
   width: 100%;
-  min-height: 64px;
-  font-size: 21px;
+  min-height: 48px;
+  font-size: 17px;
 }
 .explorer-comparator {
+  background: var(--panel);
   border: 1px solid var(--border);
-  border-radius: 8px;
+  border-radius: var(--radius-lg);
   padding: 16px;
 }
+.explorer-comparator > p { margin: 0; color: var(--text-2); }
 .explorer-comparator:focus {
   outline: 2px solid var(--focus-ring);
+  outline-offset: 2px;
 }
 .explorer-comparator kbd {
   display: inline-block;
@@ -170,7 +196,7 @@
   margin-right: 0.25em;
   padding: 0.1em 0.3em;
   border: 1px solid currentColor;
-  border-radius: 4px;
+  border-radius: var(--radius-sm);
   font: inherit;
   font-size: 0.8em;
   line-height: 1.2;
@@ -180,13 +206,20 @@
   overflow-wrap: anywhere;
   font-size: 12px;
 }
-.explorer-ranking {
+.explorer-ranking.row {
+  background: var(--panel);
   border: 1px solid var(--border);
-  padding: 12px;
-  border-radius: 6px;
+  gap: 14px;
+  padding: 14px;
+  border-radius: var(--radius-lg);
 }
+.explorer-ranking > .grow { min-width: 0; overflow-wrap: anywhere; }
+.explorer-ranking input { max-width: 100%; }
+.explorer-ranking strong { font-size: 17px; font-variant-numeric: tabular-nums; }
 .explorer-ranking img {
   --thumbnail-size: min(160px, 100%);
+  border-radius: var(--radius);
+  background: var(--canvas-bg);
 }
 .explorer-confirm {
   position: fixed;
@@ -195,13 +228,19 @@
   left: 50%;
   transform: translate(-50%, -50%);
   width: min(520px, 90vw);
+  max-height: 90dvh;
+  overflow: auto;
   padding: 24px;
   background: var(--panel);
-  border: 2px solid var(--accent);
-  border-radius: 10px;
-  box-shadow: 0 0 0 100vmax #0008;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-lg);
+  box-shadow: var(--shadow);
 }
+.explorer-confirm h4 { margin: 0; font-size: 18px; }
+.explorer-confirm .row { margin-top: 20px; }
 @media (max-width: 640px) {
+  .explorer-comparator { padding: 10px; }
+  .explorer-choice { font-size: 14px; }
   .explorer-pair {
     gap: 8px;
   }

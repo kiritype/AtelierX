@@ -15,13 +15,14 @@ import { Loading } from './components/ui';
 import PasswordSuggest from './components/PasswordSuggest';
 import { AppThemeProvider } from './AppTheme';
 import type { GlobalToolsView } from './lib/imageNavigation';
-import type { GeneralSettings, ThemePreference } from './types';
+import type { DesignStyle, GeneralSettings, ThemePreference } from './types';
 
 type Status = {
   initialized: boolean;
   unlocked: boolean;
   language: string;
   theme: ThemePreference;
+  design_style?: DesignStyle;
   wait: number;
   password_change_suggested?: boolean;
 };
@@ -68,8 +69,12 @@ export default function App() {
   }, [refresh, queryClient]);
 
   if (!status) return null;
+  const appearance = status.unlocked ? settings.data : undefined;
   return (
-    <AppThemeProvider preference={(status.unlocked ? settings.data?.theme : undefined) ?? status.theme ?? 'system'}>
+    <AppThemeProvider
+      preference={appearance?.theme ?? status.theme ?? 'system'}
+      designStyle={appearance?.design_style ?? status.design_style}
+    >
       <ToastProvider>
         {!status.initialized ? <FirstRun onDone={refresh} /> : !status.unlocked ? <Lock wait={status.wait} onDone={refresh} /> :
           <UpdateDraftProvider>

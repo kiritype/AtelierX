@@ -34,6 +34,7 @@ export default function StartScreen({ help, onOpenWorks, onOpenTools, onLock }: 
             <strong>{t('start.works')}</strong>
             <span className="muted">{t('start.works_detail')}</span>
           </span>
+          <Icon name="expand" size={18} />
         </button>
         <button type="button" className="start-choice" onClick={() => onOpenTools('single')}>
           <Icon name="image" size={24} />
@@ -41,6 +42,7 @@ export default function StartScreen({ help, onOpenWorks, onOpenTools, onLock }: 
             <strong>{t('start.images')}</strong>
             <span className="muted">{t('start.images_detail')}</span>
           </span>
+          <Icon name="expand" size={18} />
         </button>
       </div>
     </main>

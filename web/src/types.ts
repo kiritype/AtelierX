@@ -1,10 +1,14 @@
 export type AppTheme = 'light' | 'dark';
 export type ThemePreference = 'system' | AppTheme;
+export const DESIGN_STYLES = ['echo-coral', 'blue-studio'] as const;
+export type DesignStyle = typeof DESIGN_STYLES[number];
+export const DEFAULT_DESIGN_STYLE: DesignStyle = 'echo-coral';
 
 // GET/PATCH /api/settings: the general settings the web UI uses.
 export type GeneralSettings = {
   language: string;
   theme: ThemePreference;
+  design_style?: DesignStyle;
   autosave: { enabled: boolean; delay_ms: number };
   update_check_on_start: boolean;
   default_platform_preset: string | null;
