@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 230 176" fill="none" aria-hidden="true"
+     stroke-linecap="round" stroke-linejoin="round" stroke-width="2">
+  <path d="M36 115C-4 44 123-1 175 34c48 33 43 100-15 120-41 15-103-2-124-39Z" fill="currentColor" opacity=".09"/>
+  <g stroke="currentColor" transform="rotate(-10 106 84)">
+    <rect x="53" y="26" width="96" height="117" rx="10" fill="currentColor"/>
+    <rect x="60" y="23" width="96" height="115" rx="9" fill="var(--manual-page)"/>
+    <path d="M74 24v113M87 48h24m-24 9h52m-52 9h45m-45 9h23" opacity=".55"/>
+    <path d="M89 111c7 2 16-25 10-25s-13 43 1 26c8-10 5 3 12 0" stroke-width="2.5"/>
+  </g>
+  <g transform="rotate(40 147 83)" stroke="currentColor">
+    <path d="M138 93V34q0-9 9-9t9 9v59Z" fill="var(--manual-page)"/>
+    <path d="M139 40h16v44h-16z" fill="currentColor"/>
+    <path d="M137 94h20l3 13-13 22-13-22Z" fill="var(--manual-page)"/>
+    <circle cx="147" cy="106" r="2.6" fill="currentColor"/>
+    <path d="M147 108v20"/>
+  </g>
+  <path d="M41 25q0 12-11 12 11 0 11 12 0-12 11-12-11 0-11-12ZM193 85q0 8-8 8 8 0 8 8 0-8 8-8-8 0-8-8Z" fill="currentColor" stroke="currentColor"/>
+  <path d="M164 130q36-25 28-4-5 10-32 17" stroke="currentColor"/>
+</svg>
