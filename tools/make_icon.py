@@ -9,7 +9,7 @@ from pathlib import Path
 from PIL import Image, ImageDraw
 
 ROOT = Path(__file__).resolve().parents[1]
-ACCENT = (59, 111, 214, 255)
+ACCENT = (196, 75, 49, 255)
 WHITE = (255, 255, 255, 255)
 SCALE = 16  # draw at 1024 px, then shrink for smooth edges
 SIZES = [16, 20, 24, 32, 40, 48, 64, 128, 256]

@@ -1,9 +1,10 @@
 .dialog.content-dialog { min-width: 0; width: min(820px, calc(100vw - 32px)); max-height: calc(100dvh - 32px); overflow: auto; }
 .content-dialog p, .content-dialog h3 { margin: 0; }
+.content-dialog h3 { font-size: 18px; letter-spacing: -.02em; }
 .content-dialog label.row { flex-direction: row; flex-wrap: wrap; justify-content: flex-start; text-align: left; }
 .content-dialog .row { flex-wrap: wrap; }
 .content-dialog .row > strong { min-width: 0; overflow-wrap: anywhere; }
-.content-dialog .actions { position: sticky; bottom: 0; background: var(--panel); padding-top: 8px; }
+.content-dialog .actions { position: sticky; bottom: 0; background: var(--panel); border-top: 1px solid var(--border); padding-top: 12px; }
 @media (max-width: 540px) { .dialog.content-dialog { padding: 14px; } }
 
-.preset-model-item { border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
+.preset-model-item { min-width: 0; border: 1px solid var(--border); border-radius: var(--radius); background: var(--bg); padding: 12px; }

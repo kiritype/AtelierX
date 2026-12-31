@@ -463,7 +463,7 @@ export default function WorkWindow({ workId, help, initialDeployCode, onOpenWork
           <AppMark size={20} />
         </span>
         <span className="title" onClick={leave} title={t('window.back_to_works')}>
-          {info.data.name} <Icon name="menu" size={14} />
+          <span>{info.data.name}</span> <Icon name="menu" size={14} />
         </span>
         <MenuBar menus={menus} />
         {help.updateAvailable && (

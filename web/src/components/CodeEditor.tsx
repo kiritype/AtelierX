@@ -16,7 +16,7 @@ const external = Annotation.define<boolean>();
 
 const base = {
   '&': { backgroundColor: 'var(--panel)', color: 'var(--text)' },
-  '.cm-content': { padding: '14px 0', caretColor: 'var(--text)' },
+  '.cm-content': { padding: '18px 0', caretColor: 'var(--text)' },
   '.cm-gutters': { backgroundColor: 'var(--panel)', color: 'var(--text-3)', border: 'none' },
   '.cm-activeLine': { backgroundColor: 'transparent' },
   '.cm-content ::selection': { backgroundColor: 'var(--accent-bg)', color: 'var(--text)' },
@@ -27,7 +27,7 @@ const base = {
 const proseTheme = EditorView.theme({
   ...base,
   '&': { ...base['&'], fontSize: 'var(--editor-size)' },
-  '.cm-content': { ...base['.cm-content'], fontFamily: 'var(--sans)', lineHeight: '1.6', maxWidth: '920px' },
+  '.cm-content': { ...base['.cm-content'], fontFamily: 'var(--sans)', lineHeight: '1.75', letterSpacing: '-0.01em', maxWidth: '920px' },
   '.cm-gutters': { ...base['.cm-gutters'], fontFamily: 'var(--mono)', fontSize: '12px' },
 });
 const codeTheme = EditorView.theme({
