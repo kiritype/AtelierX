@@ -49,6 +49,39 @@
   --vp-c-brand-soft: #412d2b;
 }
 
+:root[data-design-style='blue-studio'] {
+  --vp-c-bg: #f5f7fb;
+  --manual-body: #36435a;
+  --manual-cover: #dae7fd;
+  --vp-c-bg-soft: #eff2f7;
+  --vp-c-text-1: #202837;
+  --vp-c-text-2: #546078;
+  --vp-c-text-3: #5e697b;
+  --vp-c-divider: #dfe5ef;
+  --vp-c-border: #cbd4e3;
+  --vp-c-brand-1: #305fb9;
+  --vp-c-brand-2: #274fa2;
+  --vp-c-brand-3: #3566c8;
+  --vp-c-brand-soft: #e9f0fd;
+}
+:root.dark[data-design-style='blue-studio'] {
+  --vp-c-bg: #161a21;
+  --manual-page: #1f242e;
+  --manual-body: #d5dbe6;
+  --manual-cover: #233a60;
+  --vp-c-bg-soft: #292f39;
+  --vp-c-text-1: #f1f4fa;
+  --vp-c-text-2: #c2cad9;
+  --vp-c-text-3: #a8b3c5;
+  --vp-c-divider: #363f4e;
+  --vp-c-border: #4b5669;
+  --vp-c-brand-1: #94b7ff;
+  --vp-c-brand-2: #b6ceff;
+  --vp-c-brand-3: #94b7ff;
+  --vp-c-brand-soft: #283651;
+}
+[data-design-style='blue-studio'] :is(.VPNavBarTitle .logo, .wordmark img) { content: url('./icon-blue.svg'); }
+
 body {
   letter-spacing: -.014em;
   word-break: keep-all;

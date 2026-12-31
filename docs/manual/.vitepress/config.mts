@@ -54,6 +54,7 @@ export default defineConfig({
     await cp(require.resolve('pretendard/dist/LICENSE.txt'), `${site.outDir}/font-license.txt`);
   },
   head: [
+    ['script', {}, readFileSync(`${manual}/.vitepress/theme/design.js`, 'utf8')],
     ['link', { rel: 'icon', type: 'image/svg+xml', href: `${base}icon.svg` }],
     ['link', { rel: 'license', href: `${base}font-license.txt` }],
     // Only the online site loads the analytics beacon.
