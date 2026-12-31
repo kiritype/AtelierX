@@ -1,0 +1,13 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "atelierx-manual",
+  "compatibility_date": "2026-12-31",
+  "build": {
+    "command": "npm run manual:build"
+  },
+  "assets": {
+    "directory": "./dist/manual-site",
+    "html_handling": "auto-trailing-slash",
+    "not_found_handling": "404-page"
+  }
+}

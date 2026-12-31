@@ -1,0 +1,19 @@
+{
+  "name": "atelierx-manual",
+  "version": "0.8.8",
+  "private": true,
+  "type": "module",
+  "license": "MIT",
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "manual:build": "vitepress build docs/manual && node check-site.mjs",
+    "manual:preview": "wrangler dev --ip 127.0.0.1 --port 8787",
+    "manual:check": "wrangler deploy --dry-run"
+  },
+  "devDependencies": {
+    "vitepress": "1.6.4",
+    "wrangler": "4.173.1"
+  }
+}
