@@ -59,7 +59,7 @@ it.each(DESIGN_STYLES.flatMap(style => ['light', 'dark'].map(theme => [theme, st
       for (const token of ['control-border', 'focus-ring']) check(color(token), color(surface), 3);
     }
     check(color('selection-text'), color('selection-bg'));
-    for (const surface of ['bg', 'panel', 'panel-2', 'selection-bg']) check(color('accent'), color(surface));
+    for (const surface of ['bg', 'panel', 'panel-2', 'selection-bg', 'hover']) check(color('accent'), color(surface));
     for (const fill of ['action-bg', 'action-hover-bg']) check(color('action-text'), color(fill));
     for (const role of ['danger', 'warning', 'success']) {
       for (const surface of ['panel', 'panel-2', 'hover', role + '-bg']) check(color(role), color(surface));
